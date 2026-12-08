@@ -1,0 +1,408 @@
+{
+  "name": "IM - 02 - Webhook WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9c11569c-c0af-4c23-9291-78d5908319e2",
+              "leftValue": "={{ $json.query[\"hub.mode\"] }}",
+              "rightValue": "subscribe",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "5d0404a3-a25b-4b63-9dee-139b5f122138",
+              "leftValue": "={{ $json.query[\"hub.verify_token\"] }}",
+              "rightValue": "SUBSTITUIR_TOKEN_VERIFICACAO",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        96,
+        144
+      ],
+      "id": "cf9a4714-5f4a-468e-9f5b-58520221504f",
+      "name": "Validar verificação"
+    },
+    {
+      "parameters": {
+        "path": "SUBSTITUIR_PATH_SECRETO",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -128,
+        144
+      ],
+      "id": "00aa7898-2cf3-4504-be00-48dc93182439",
+      "name": "Verificação GET",
+      "webhookId": "e6da9ced-cc45-4d95-80bb-7c2161900e4b"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query[\"hub.challenge\"] }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        320,
+        48
+      ],
+      "id": "4c377a7a-730c-43f2-9591-c400683dcb56",
+      "name": "Verificação Aprovada"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Token de verificação inválido.",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        320,
+        240
+      ],
+      "id": "d3d6ae25-d4c0-40d6-be22-ab052b223a98",
+      "name": "Verificação Recusada"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SUBSTITUIR_PATH_SECRETO",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -128,
+        -272
+      ],
+      "id": "34e6d44e-a06b-43e9-8769-680dbabc1c41",
+      "name": "Recebimento dos Eventos POST",
+      "webhookId": "bd3be21b-12ee-447d-852d-ed04e22f876f"
+    },
+    {
+      "parameters": {
+        "jsCode": "const eventos = [];\n\nfor (const item of $input.all()) {\n    const body = item.json.body;\n\n    for (const entry of body?.entry ?? []) {\n        for (const change of entry.changes ?? []) {\n\n            const value = change.value;\n\n            // Eventos de envio, entrega, leitura e falha\n            for (const status of value?.statuses ?? []) {\n\n                const erro = status.errors?.[0];\n\n                eventos.push({\n                    json: {\n                        tipoEvento: \"STATUS\",\n                        metaMessageId: status.id,\n                        status: status.status,\n                        telefone: status.recipient_id,\n                        timestamp: status.timestamp,\n                        phoneNumberId: value.metadata?.phone_number_id,\n                        codigoFalha: erro?.code?.toString(),\n                        descricaoFalhaOriginal: (\n                            erro?.error_data?.details ||\n                            erro?.message ||\n                            erro?.title\n                        )?.slice(0, 4000)\n                    }\n                });\n            }\n\n            // Mensagens recebidas dos contatos\n            for (const mensagem of value?.messages ?? []) {\n                eventos.push({\n                    json: {\n                        tipoEvento: \"RESPOSTA\",\n                        metaMessageId: mensagem.id,\n                        telefone: mensagem.from,\n                        timestamp: mensagem.timestamp,\n                        phoneNumberId: value.metadata?.phone_number_id\n                    }\n                });\n            }\n        }\n    }\n}\n\nreturn eventos;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        96,
+        -272
+      ],
+      "id": "9d59a44f-b895-4fdb-ae8c-dcee2705a317",
+      "name": "Extrair Eventos."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.exemplo.invalid/api/v1/integracoes/n8n/whatsapp/eventos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Integracao-Token",
+              "value": "SUBSTITUIR_TOKEN_INTEGRACAO"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        544,
+        -368
+      ],
+      "id": "d57ca4da-56f7-4523-b504-dac6816bb03a",
+      "name": "Registra Eventos",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        768,
+        -272
+      ],
+      "id": "189ef742-9443-4b55-9cfb-1f149ac1fc79",
+      "name": "Responder a Meta"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.tipoEvento }}",
+                    "rightValue": "STATUS",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "bc09a260-db96-4e2d-83aa-bd1b38cf4fc2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "STATUS"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "a888fdf0-65a6-45cf-8b11-e6a187c13f28",
+                    "leftValue": "={{ $json.tipoEvento }}",
+                    "rightValue": "RESPOSTA",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESPOSTA"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        -272
+      ],
+      "id": "5c16469b-9d59-4749-ab2e-3eae00550822",
+      "name": "Identificar Tipo Evento"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.exemplo.invalid/api/v1/integracoes/n8n/whatsapp/respostas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Integracao-Token",
+              "value": "SUBSTITUIR_TOKEN_INTEGRACAO"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n    metaMessageId: $json.metaMessageId,\n    telefone: $json.telefone,\n    timestamp: $json.timestamp,\n    phoneNumberId: $json.phoneNumberId\n} }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        544,
+        -176
+      ],
+      "id": "93f02b72-caab-486f-9931-e7c98b29ac44",
+      "name": "Registra Resposta",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Validar verificação": {
+      "main": [
+        [
+          {
+            "node": "Verificação Aprovada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificação Recusada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificação GET": {
+      "main": [
+        [
+          {
+            "node": "Validar verificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recebimento dos Eventos POST": {
+      "main": [
+        [
+          {
+            "node": "Extrair Eventos.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair Eventos.": {
+      "main": [
+        [
+          {
+            "node": "Identificar Tipo Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registra Eventos": {
+      "main": [
+        [
+          {
+            "node": "Responder a Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identificar Tipo Evento": {
+      "main": [
+        [
+          {
+            "node": "Registra Eventos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registra Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registra Resposta": {
+      "main": [
+        [
+          {
+            "node": "Responder a Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "400a04c2-4cd1-48c3-bb37-07707cea089e",
+  "meta": {
+    "instanceId": "97a76dff314889a03cb87f73a064f68a8367815f3cf1b11606771bb9c2ae6757"
+  },
+  "nodeGroups": [],
+  "id": "ltLHMlKVKXpn20Pk",
+  "tags": []
+}

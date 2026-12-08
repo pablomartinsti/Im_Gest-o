@@ -1,0 +1,472 @@
+{
+  "name": "IM - 01 - Primeiro Disparo",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -496,
+        768
+      ],
+      "id": "38a547cc-00b9-44c2-be2e-1171f98f933e",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.exemplo.invalid/api/v1/integracoes/n8n/primeiro-disparo/reservas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Integracao-Token",
+              "value": "SUBSTITUIR_TOKEN_INTEGRACAO"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -272,
+        768
+      ],
+      "id": "10adf625-0a4e-48b1-81db-6cc44a1c66f3",
+      "name": "Reservar Atendimento",
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.exemplo.invalid/api/v1/integracoes/n8n/primeiro-disparo/reservas/{{ $('Reservar Atendimento').item.json.reservaId }}/resultado",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Integracao-Token",
+              "value": "SUBSTITUIR_TOKEN_INTEGRACAO"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  metaMessageId: $json.body.messages[0].id\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        800,
+        320
+      ],
+      "id": "e659ee4e-ea4b-4255-bc42-524bb430bda9",
+      "name": "Registrar Resultado.",
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.exemplo.invalid/api/v1/integracoes/n8n/primeiro-disparo/reservas/{{ $('Reservar Atendimento').item.json.reservaId }}/resultado",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Integracao-Token",
+              "value": "SUBSTITUIR_TOKEN_INTEGRACAO"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  codigoFalha: String($json.body.error.code),\n  descricaoFalhaOriginal: ($json.body.error.error_data?.details || $json.body.error.message).slice(0, 2000)\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        928,
+        560
+      ],
+      "id": "738a199b-daf9-45bf-9b57-f6122bdbb143",
+      "name": "Registrar Falha",
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v23.0/ID_NUMERO_COMERCIAL/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  messaging_product: \"whatsapp\",\n  to: $json.telefone.replace(/\\D/g, ''),\n  type: \"template\",\n  template: {\n    name: \"consolidacao_primeiro_contato\",\n    language: {\n      code: \"pt_BR\"\n    },\n    components: [\n      {\n        type: \"body\",\n        parameters: [\n          {\n            type: \"text\",\n            text: $json.nome.trim().split(/\\s+/)[0]\n          }\n        ]\n      }\n    ]\n  }\n} }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        560
+      ],
+      "id": "aba9f485-b070-4bb7-a0fa-8d30db3c7a62",
+      "name": "Enviar WhatsApp",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "N0QeNHBu8TKqltMr",
+          "name": "IM - Ngrok Basic Auth"
+        },
+        "whatsAppApi": {
+          "id": "W97gUWgPoIdti6Cs",
+          "name": "WhatsApp account 2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "6d0d97a1-4884-4cb6-9a9b-133e2b9c82c4",
+              "leftValue": "={{ $json.statusCode >= 400 && $json.statusCode < 500 && /^[0-9]{1,20}$/.test(String($json.body?.error?.code ?? '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        624,
+        528
+      ],
+      "id": "89a58fb1-fe79-4214-8341-2d26193eefd3",
+      "name": "Verificar Falha"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Resultado do envio incerto. Verifique a integração antes de realizar uma nova tentativa."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        848,
+        832
+      ],
+      "id": "a0fab930-fda7-4706-93bd-db2169865029",
+      "name": "Resultado Incerto"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -496,
+        576
+      ],
+      "id": "59bbee4a-294b-4971-974b-328eb53688db",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "57c7a153-95b1-46bc-8cb4-8444d967f8b9",
+              "leftValue": "={{ $json.reservaId }}",
+              "rightValue": "={{ $json.telefone }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -32,
+        544
+      ],
+      "id": "2b6ffe5a-ba7c-4b39-b0ec-b60685a82556",
+      "name": "Existe Reserva?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c2660e49-9350-4f4a-8c47-5993c5c47f23",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "d84e3437-c46e-45a5-b8ea-a74603014378",
+              "leftValue": "",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        400,
+        336
+      ],
+      "id": "8e5b4761-bef7-4998-a9b8-1c9cc6492c99",
+      "name": "Verificar Retorno"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Reservar Atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar Atendimento": {
+      "main": [
+        [
+          {
+            "node": "Existe Reserva?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Verificar Retorno",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado Incerto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar Falha": {
+      "main": [
+        [
+          {
+            "node": "Registrar Falha",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado Incerto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Reservar Atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existe Reserva?": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar Retorno": {
+      "main": [
+        [
+          {
+            "node": "Registrar Resultado.",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificar Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resultado.": {
+      "main": [
+        [
+          {
+            "node": "Reservar Atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Falha": {
+      "main": [
+        [
+          {
+            "node": "Reservar Atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "c732ed1c-b6b9-44a0-b4f5-2908bf2b5827",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "97a76dff314889a03cb87f73a064f68a8367815f3cf1b11606771bb9c2ae6757"
+  },
+  "nodeGroups": [],
+  "id": "ilgYFhBHkLy84mL4",
+  "tags": []
+}

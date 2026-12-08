@@ -1,0 +1,41 @@
+
+name: CI - IM Gestão
+
+on:
+  push:
+    branches: [main, master, develop]
+
+  pull_request:
+    branches: [main, master, develop]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Compilar e testar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      POSTGRES_USER: teste
+      POSTGRES_PASSWORD: teste
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v6
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Permitir execução do Maven
+        run: chmod +x mvnw
+
+      - name: Compilar e executar testes
+        run: ./mvnw -B clean verify

@@ -1,0 +1,25 @@
+# Uso: docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+# Mesmo projeto/volume do compose base; API acessível apenas pelo proxy HTTPS do host.
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DB_URL: "jdbc:postgresql://postgres:5432/${POSTGRES_DB:-im_gestao}"
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "${SERVER_PORT:-8083}"
+      POSTGRES_USER: "${POSTGRES_USER:?Defina POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}"
+      N8N_API_TOKEN: "${N8N_API_TOKEN:?Defina N8N_API_TOKEN}"
+      JWT_SECRET_BASE64: "${JWT_SECRET_BASE64:?Defina JWT_SECRET_BASE64}"
+      WHATSAPP_PHONE_NUMBER_ID: "${WHATSAPP_PHONE_NUMBER_ID:?Defina WHATSAPP_PHONE_NUMBER_ID}"
+      CORS_ORIGINS: "${CORS_ORIGINS:?Defina CORS_ORIGINS}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8083}:${SERVER_PORT:-8083}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    restart: unless-stopped

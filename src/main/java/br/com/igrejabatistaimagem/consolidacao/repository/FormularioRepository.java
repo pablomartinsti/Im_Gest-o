@@ -1,0 +1,48 @@
+package br.com.igrejabatistaimagem.consolidacao.repository;
+
+import java.util.UUID;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import br.com.igrejabatistaimagem.consolidacao.entity.Formulario;
+import br.com.igrejabatistaimagem.consolidacao.enums.StatusTriagem;
+
+public interface FormularioRepository extends JpaRepository<Formulario, UUID> {
+
+    Page<Formulario> findAllByStatusTriagem(StatusTriagem status, Pageable pagina);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO formularios
+                (id, dados_originais, chave_importacao, origem_id, tipo_decisao, autorizacao_contato, origem_registro)
+            VALUES (:id, CAST(:dados AS jsonb), :chave, :origemId, :tipoDecisao, :autorizacaoContato, 'IMPORTACAO')
+            ON CONFLICT (chave_importacao) DO NOTHING
+            """, nativeQuery = true)
+    int inserirSeAusente(@Param("id") UUID id, @Param("dados") String dados, @Param("chave") String chave,
+            @Param("origemId") UUID origemId, @Param("tipoDecisao") String tipoDecisao,
+            @Param("autorizacaoContato") boolean autorizacaoContato);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO historico_correcao_formulario
+                (formulario_id, dados_anteriores, dados_novos, responsavel_id)
+            VALUES (:formularioId, CAST(:anteriores AS jsonb), CAST(:novos AS jsonb), :responsavelId)
+            """, nativeQuery = true)
+    int registrarCorrecao(@Param("formularioId") UUID formularioId,
+            @Param("anteriores") String anteriores, @Param("novos") String novos,
+            @Param("responsavelId") UUID responsavelId);
+
+    Page<Formulario> findAllByOrigemIdIsNull(Pageable pagina);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from Formulario f where f.id = :id")
+    java.util.Optional<Formulario> buscarParaAtualizar(@Param("id") UUID id);
+
+    boolean existsByAtendimentoIdAndStatusTriagemIn(
+            UUID atendimentoId, java.util.Collection<StatusTriagem> statuses);
+}

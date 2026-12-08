@@ -1,0 +1,16 @@
+target/
+.git/
+.github/
+.env
+.env.*
+.vscode/
+.idea/
+docs/
+integracoes/
+scripts/
+*.zip
+*.dump
+*.log
+backups/
+README.md
+HELP.md

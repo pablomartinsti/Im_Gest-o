@@ -1,0 +1,4531 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "IM Gestão",
+    "version": "0.1.0-SNAPSHOT",
+    "description": "Contrato estático da API REST /api/v1 do IM Gestão. Os exemplos são fictícios. As operações públicas são POST /api/v1/auth/login, POST /api/v1/formularios e GET /api/v1/formularios/origens. As rotas de gestão usam JWT Bearer e respeitam o perfil. As rotas do n8n usam exclusivamente X-Integracao-Token e registram reservas/resultados/callbacks; não enviam mensagens ao provedor."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8083"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Usuários",
+      "description": "Login, conta autenticada e administração de usuários."
+    },
+    {
+      "name": "Consolidação",
+      "description": "Formulários, origens, contatos, atendimentos, relatórios e integração com n8n e WhatsApp."
+    }
+  ],
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Autenticar usuário",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                },
+                "example": {
+                  "accessToken": "<JWT retornado pela API>",
+                  "tokenType": "Bearer",
+                  "expiresIn": 3600,
+                  "usuario": {
+                    "id": "00000000-0000-4000-8000-000000000005",
+                    "nome": "Secretaria Teste",
+                    "email": "secretaria@example.test",
+                    "perfil": "SECRETARIA",
+                    "ativo": true,
+                    "criadoEm": "2026-12-04T14:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Campos inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciais inválidas ou conta inativa.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "minLength": 1
+                  },
+                  "senha": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 72,
+                    "writeOnly": true,
+                    "description": "Senha da conta com até 72 bytes UTF-8."
+                  }
+                },
+                "required": [
+                  "email",
+                  "senha"
+                ]
+              },
+              "example": {
+                "email": "secretaria@example.test",
+                "senha": "<senha válida>"
+              }
+            }
+          }
+        },
+        "description": "Autentica conta ativa de qualquer perfil após normalizar o e-mail e verificar a senha com BCrypt de custo 12. Retorna JWT Bearer válido por 3.600 segundos e os dados da conta. Faça novo login ao expirar.\n\nAcesso público.\n\nManutenção: AuthController → UsuarioService → UsuarioRepository; SegurancaConfig.",
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_12_post"
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "summary": "Consultar usuário autenticado",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usuario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "nome": "Secretaria Teste",
+                  "email": "secretaria@example.test",
+                  "perfil": "SECRETARIA",
+                  "ativo": true,
+                  "criadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Origem da requisição bloqueada pela política CORS."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "description": "Retorna os dados da própria conta identificada pelo JWT. A rota usa a identidade do token.\n\nAcesso com JWT para ADMIN, SECRETARIA e USUARIO.\n\nManutenção: AuthController → UsuarioService → UsuarioRepository; SegurancaConfig.",
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_13_get"
+      }
+    },
+    "/api/v1/auth/senha": {
+      "patch": {
+        "summary": "Alterar a própria senha",
+        "responses": {
+          "204": {
+            "description": "Operação aceita, sem corpo"
+          },
+          "400": {
+            "description": "Nova senha fora das regras ou campos inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Senha atual incorreta ou token ausente, inválido ou expirado. A rejeição feita pelo serviço de usuários retorna o problema descrito. Uma falha no filtro JWT pode vir sem corpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origem da requisição bloqueada pela política CORS."
+          },
+          "404": {
+            "description": "Conta não encontrada.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "atual": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 72,
+                    "writeOnly": true,
+                    "description": "Senha atual, com até 72 bytes UTF-8."
+                  },
+                  "nova": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 72,
+                    "writeOnly": true,
+                    "description": "Mínimo de 8 caracteres e máximo de 72 bytes UTF-8."
+                  }
+                },
+                "required": [
+                  "atual",
+                  "nova"
+                ]
+              },
+              "example": {
+                "atual": "<senha atual>",
+                "nova": "<nova senha forte>"
+              }
+            }
+          }
+        },
+        "description": "Altera a própria senha após validar a senha atual. A nova senha tem pelo menos oito caracteres e até 72 bytes UTF-8. A troca invalida os JWTs anteriores e exige novo login.\n\nAcesso com JWT para ADMIN, SECRETARIA e USUARIO.\n\nManutenção: AuthController → UsuarioService → UsuarioRepository; SegurancaConfig.",
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_14_patch"
+      }
+    },
+    "/api/v1/usuarios": {
+      "get": {
+        "summary": "Listar usuários",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaUsuario"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000005",
+                      "nome": "Secretaria Teste",
+                      "email": "secretaria@example.test",
+                      "perfil": "SECRETARIA",
+                      "ativo": true,
+                      "criadoEm": "2026-12-04T14:00:00Z"
+                    }
+                  ],
+                  "page": {
+                    "size": 10,
+                    "number": 0,
+                    "totalElements": 1,
+                    "totalPages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "description": "Lista contas paginadas de todos os perfis, incluindo as desativadas. Use sort para ordenar.\n\nAcesso com JWT para ADMIN e SECRETARIA.\n\nManutenção: UsuarioController → UsuarioService → UsuarioRepository / Usuario.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
+            "style": "form",
+            "explode": true,
+            "example": [
+              "criadoEm,desc"
+            ]
+          }
+        ],
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_23_get"
+      },
+      "post": {
+        "summary": "Cadastrar usuário",
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usuario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "nome": "Secretaria Teste",
+                  "email": "secretaria@example.test",
+                  "perfil": "SECRETARIA",
+                  "ativo": true,
+                  "criadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Caminho relativo do recurso criado.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou senha inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "JWT ausente, inválido, expirado ou revogado, ou conta inativa. A falha no filtro JWT pode vir sem corpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão ou tentativa de cadastrar ADMIN pela API. A recusa no filtro de segurança pode vir sem corpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "E-mail já cadastrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "description": "Cria conta ativa com e-mail único e normalizado. A senha deve ter pelo menos oito caracteres e até 72 bytes UTF-8. ADMIN e SECRETARIA podem cadastrar contas SECRETARIA e USUARIO. O ADMIN único é provisionado na inicialização.\n\nAcesso com JWT para ADMIN e SECRETARIA.\n\nManutenção: UsuarioController → UsuarioService → UsuarioRepository / Usuario.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254,
+                    "minLength": 1
+                  },
+                  "senha": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 72,
+                    "writeOnly": true,
+                    "description": "Mínimo de 8 caracteres e máximo de 72 bytes UTF-8."
+                  },
+                  "perfil": {
+                    "type": "string",
+                    "enum": [
+                      "SECRETARIA",
+                      "USUARIO"
+                    ],
+                    "description": "Perfil da nova conta. O ADMIN é provisionado na inicialização da aplicação."
+                  }
+                },
+                "required": [
+                  "nome",
+                  "email",
+                  "senha",
+                  "perfil"
+                ]
+              },
+              "example": {
+                "nome": "Secretaria Teste",
+                "email": "secretaria@example.test",
+                "senha": "<senha inicial forte>",
+                "perfil": "SECRETARIA"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_24_post"
+      }
+    },
+    "/api/v1/usuarios/{id}": {
+      "get": {
+        "summary": "Consultar usuário",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usuario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "nome": "Secretaria Teste",
+                  "email": "secretaria@example.test",
+                  "perfil": "SECRETARIA",
+                  "ativo": true,
+                  "criadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "description": "Consulta os dados de uma conta por UUID, inclusive quando ela tem perfil ADMIN.\n\nAcesso com JWT para ADMIN e SECRETARIA.\n\nManutenção: UsuarioController → UsuarioService → UsuarioRepository / Usuario.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_25_get"
+      }
+    },
+    "/api/v1/usuarios/{id}/ativo": {
+      "patch": {
+        "summary": "Ativar ou desativar usuário",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usuario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "nome": "Secretaria Teste",
+                  "email": "secretaria@example.test",
+                  "perfil": "SECRETARIA",
+                  "ativo": false,
+                  "criadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Booleano ou UUID inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "JWT ausente, inválido, expirado ou revogado, ou conta inativa. A falha no filtro JWT pode vir sem corpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão ou tentativa de ativar ou desativar ADMIN pela API. A recusa no filtro de segurança pode vir sem corpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Usuário não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Tentativa de desativar a própria conta.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "description": "Ativa ou desativa uma conta SECRETARIA ou USUARIO. Uma mudança de estado revoga JWTs anteriores e a reativação exige novo login. A API protege o estado da conta ADMIN e impede a desativação da própria conta.\n\nAcesso com JWT para ADMIN e SECRETARIA.\n\nManutenção: UsuarioController → UsuarioService → UsuarioRepository / Usuario.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ativo": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ativo"
+                ]
+              },
+              "example": {
+                "ativo": false
+              }
+            }
+          }
+        },
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "v1_26_patch"
+      }
+    },
+    "/api/v1/formularios": {
+      "post": {
+        "summary": "Receber formulário público",
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormularioRecebido"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Caminho relativo do recurso criado.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nome/telefone/origem inválidos, origem inexistente ou inativa, enum inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "telefone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "origemId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "tipoDecisao": {
+                    "type": "string",
+                    "enum": [
+                      "CONVERSAO",
+                      "RECONCILIACAO"
+                    ]
+                  }
+                },
+                "required": [
+                  "nome",
+                  "telefone",
+                  "origemId",
+                  "tipoDecisao"
+                ]
+              },
+              "example": {
+                "nome": "Pessoa Teste",
+                "telefone": "+5511961234567",
+                "origemId": "00000000-0000-4000-8000-000000000002",
+                "tipoDecisao": "CONVERSAO"
+              }
+            }
+          }
+        },
+        "description": "Recebe uma submissão informada de acompanhamento pelo WhatsApp, valida telefone e origem ativa, preserva os dados originais e vincula pelo telefone normalizado. O envio do formulário representa a autorização obtida na coleta e a API registra internamente autorizacaoContato=true, sem campo adicional. Contatos novos vinculados podem entrar na fila automática se não houver pendências; cadastros manuais e registros antigos não são autorizados retroativamente. Uma submissão de contato existente é recorrente, associa-se ao atendimento ativo ou abre um atendimento quando não há um ativo, sem reiniciar o controle do primeiro disparo. Não envia WhatsApp diretamente. A resposta mantém o protocolo de submissão; decisão, origem, recorrência e atendimento são consultados pela rota protegida do formulário. O Location aponta para consulta protegida.\n\nAcesso: Público. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_01_post"
+      },
+      "get": {
+        "summary": "Listar formulários",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaFormulario"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "dadosOriginais": {
+                        "Origem": "IM Resgate",
+                        "Tipo de origem": "EVENTO",
+                        "Nome": "Pessoa Teste",
+                        "Telefone": "+5511961234567",
+                        "Conversão ou Reconciliação": "Conversão",
+                        "Autorização para contato": "Sim"
+                      },
+                      "statusTriagem": "VINCULADO",
+                      "contatoId": "00000000-0000-4000-8000-000000000003",
+                      "importadoEm": "2026-12-04T14:00:00Z",
+                      "origemId": "00000000-0000-4000-8000-000000000002",
+                      "autorizacaoContato": true
+                    }
+                  ],
+                  "page": {
+                    "size": 10,
+                    "number": 0,
+                    "totalElements": 1,
+                    "totalPages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
+            "style": "form",
+            "explode": true,
+            "example": [
+              "importadoEm,desc",
+              "id,asc"
+            ]
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDENTE",
+                "VINCULADO",
+                "DADOS_INSUFICIENTES",
+                "NUMERO_INCORRETO",
+                "TELEFONE_EM_USO"
+              ]
+            }
+          }
+        ],
+        "description": "Lista submissões paginadas, inclusive as não vinculadas. Filtra pelo status de triagem; ordem padrão importadoEm DESC e id ASC como desempate. dadosOriginais contém chaves variáveis, inclusive de importações Excel.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_02_get"
+      }
+    },
+    "/api/v1/formularios/origens": {
+      "get": {
+        "summary": "Listar origens ativas",
+        "responses": {
+          "200": {
+            "description": "Origens ativas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrigemFormulario"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "nome": "IM Resgate",
+                    "tipo": "EVENTO",
+                    "ativa": true
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            }
+          }
+        ],
+        "description": "Carrega opções para o formulário público. Sem filtro retorna todas as ativas; com tipo filtra a categoria. Ordena por ordem interna e nome. Retorna array (não página), vazio quando não há opções.\n\nAcesso: Público. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_07_get"
+      },
+      "post": {
+        "summary": "Cadastrar origem",
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrigemFormulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "nome": "IM Resgate",
+                  "tipo": "EVENTO",
+                  "ativa": true
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Caminho relativo do recurso criado.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nome/tipo inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "409": {
+            "description": "Origem duplicada.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "tipo": {
+                    "type": "string",
+                    "enum": [
+                      "CULTO",
+                      "GI",
+                      "EVENTO",
+                      "BALCAO_CONEXAO"
+                    ]
+                  }
+                },
+                "required": [
+                  "nome",
+                  "tipo"
+                ]
+              },
+              "example": {
+                "nome": "IM Resgate",
+                "tipo": "EVENTO"
+              }
+            }
+          }
+        },
+        "description": "Cria opção ativa em uma categoria fixa. Nome é aparado; ordem interna recebe maior ordem + 1. Duplicidade de nome normalizado dentro do mesmo tipo gera conflito, inclusive se inativa. A API não possui edição de nome/tipo nem exclusão física.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_10_post"
+      }
+    },
+    "/api/v1/formularios/{id}": {
+      "get": {
+        "summary": "Consultar formulário",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "dadosOriginais": {
+                    "Origem": "IM Resgate",
+                    "Tipo de origem": "EVENTO",
+                    "Nome": "Pessoa Teste",
+                    "Telefone": "+5511961234567",
+                    "Conversão ou Reconciliação": "Conversão"
+                  },
+                  "statusTriagem": "VINCULADO",
+                  "contatoId": "00000000-0000-4000-8000-000000000003",
+                  "importadoEm": "2026-12-04T14:00:00Z",
+                  "origemId": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Retorna a submissão original e o vínculo com o contato, quando houver. O id é do formulário, não do contato.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_03_get"
+      }
+    },
+    "/api/v1/formularios/sem-origem": {
+      "get": {
+        "summary": "Listar formulários legados sem origem",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaFormulario"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "dadosOriginais": {
+                        "Nome": "Pessoa Teste",
+                        "Telefone": "+5511961234567"
+                      },
+                      "statusTriagem": "VINCULADO",
+                      "contatoId": "00000000-0000-4000-8000-000000000003",
+                      "importadoEm": "2026-12-04T14:00:00Z",
+                      "origemId": null
+                    }
+                  ],
+                  "page": {
+                    "size": 10,
+                    "number": 0,
+                    "totalElements": 1,
+                    "totalPages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
+            "style": "form",
+            "explode": true,
+            "example": [
+              "id,asc"
+            ]
+          }
+        ],
+        "description": "Lista apenas registros antigos com origemId nulo. Ordem padrão id ASC. Em banco que já não aceita NULL, a resposta será uma página vazia.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_04_get"
+      }
+    },
+    "/api/v1/formularios/{id}/origem": {
+      "patch": {
+        "summary": "Corrigir origem legada",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "dadosOriginais": {
+                    "Origem": "IM Resgate",
+                    "Tipo de origem": "EVENTO",
+                    "Nome": "Pessoa Teste",
+                    "Telefone": "+5511961234567",
+                    "Conversão ou Reconciliação": "Conversão"
+                  },
+                  "statusTriagem": "VINCULADO",
+                  "contatoId": "00000000-0000-4000-8000-000000000003",
+                  "importadoEm": "2026-12-04T14:00:00Z",
+                  "origemId": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Origem inválida/inativa ou UUID inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Formulário não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Origem já atribuída.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "origemId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "origemId"
+                ]
+              },
+              "example": {
+                "origemId": "00000000-0000-4000-8000-000000000002"
+              }
+            }
+          }
+        },
+        "description": "Atribui uma origem ativa a formulário que ainda não tem origem. Não permite trocar uma origem existente nem reescrever os dadosOriginais. Útil apenas para legado.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_05_patch"
+      }
+    },
+    "/api/v1/formularios/{id}/corrigir": {
+      "patch": {
+        "summary": "Corrigir formulário e registrar auditoria",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrigirFormularioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Formulário corrigido e validado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formulario"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos ou origem inexistente/inativa."
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Somente ADMIN e SECRETARIA."
+          },
+          "404": {
+            "description": "Formulário não encontrado."
+          }
+        },
+        "description": "Preserva os dados originais e registra valores anteriores/novos, responsável e data. Formulários já vinculados mantêm o contato e atendimento; use a atualização de contato para alterar o cadastro da pessoa.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "corrigirFormulario"
+      }
+    },
+    "/api/v1/formularios/{id}/reprocessar": {
+      "post": {
+        "summary": "Reprocessar formulário em triagem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triagem reprocessada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formulario"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Somente ADMIN e SECRETARIA."
+          },
+          "404": {
+            "description": "Formulário não encontrado."
+          }
+        },
+        "description": "Revalida formulário corrigido e vincula ao contato/atendimento correspondente sem reimportar a planilha.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "reprocessarFormulario"
+      }
+    },
+    "/api/v1/formularios/importacoes": {
+      "post": {
+        "summary": "Importar planilha Excel",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportacaoFormulario"
+                },
+                "example": {
+                  "recebidos": 4,
+                  "importados": 3,
+                  "jaImportados": 1,
+                  "resultados": {
+                    "VINCULADO": 2,
+                    "NUMERO_INCORRETO": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Planilha inválida, cabeçalho ausente/duplicado, origem inválida ou ambígua, limite de linhas excedido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "413": {
+            "description": "Arquivo ou requisição excede limite de tamanho (ver tratamento do servidor)."
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "arquivo": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "origemId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "arquivo"
+                ]
+              }
+            }
+          }
+        },
+        "description": "Importa a primeira aba de um arquivo .xlsx sem macros, até 10 MB e 10.000 linhas de dados (requisição até 12 MB). Cabeçalhos Nome e Telefone obrigatórios; aliases reconhecidos pelo ImportadorExcel. Origem e Tipo de origem resolvem uma origem ativa por nome e categoria; Qual culto é alternativa para CULTO. Se não houver nome da origem na linha, usa origemId opcional enviado no multipart. Origem desconhecida ou ambígua aborta a importação antes da persistência; origemId não sobrescreve uma origem informada na linha. Deduplica por identificador da resposta ou hash dos dados e ocorrência da linha. Linhas inválidas de nome/telefone podem ser registradas com status de triagem, sem contato. resultados conta somente linhas novas, não duplicatas. Idade e bairro podem vir da planilha.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper. ImportadorExcel.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_06_post"
+      }
+    },
+    "/api/v1/formularios/origens/administracao": {
+      "get": {
+        "summary": "Listar todas as origens",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrigemFormulario"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "nome": "IM Resgate",
+                    "tipo": "EVENTO",
+                    "ativa": true
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000007",
+                    "nome": "Evento anterior",
+                    "tipo": "EVENTO",
+                    "ativa": false
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "description": "Lista ativas e inativas para gerenciamento pela secretaria, por ordem e nome. Não tem paginação nem filtro tipo.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_08_get"
+      }
+    },
+    "/api/v1/formularios/origens/{id}": {
+      "get": {
+        "summary": "Consultar origem",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrigemFormulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "nome": "IM Resgate",
+                  "tipo": "EVENTO",
+                  "ativa": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Consulta uma origem específica, inclusive inativa.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_09_get"
+      }
+    },
+    "/api/v1/formularios/origens/{id}/ativa": {
+      "patch": {
+        "summary": "Ativar ou desativar origem",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrigemFormulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "nome": "IM Resgate",
+                  "tipo": "EVENTO",
+                  "ativa": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ativa": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ativa"
+                ]
+              },
+              "example": {
+                "ativa": false
+              }
+            }
+          }
+        },
+        "description": "Desativa sem apagar vínculos antigos; deixa de aparecer na lista pública e não pode ser usada em novas submissões. Envie true para reativar.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_11_patch"
+      }
+    },
+    "/api/v1/contatos": {
+      "get": {
+        "summary": "Listar contatos",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaContato"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000003",
+                      "nome": "Pessoa Teste",
+                      "telefone": "+5511961234567",
+                      "idade": null,
+                      "bairro": null,
+                      "autorizacaoContato": false,
+                      "origemCadastro": "MANUAL",
+                      "criadoEm": "2026-12-04T14:00:00Z",
+                      "atualizadoEm": "2026-12-04T14:00:00Z"
+                    }
+                  ],
+                  "page": {
+                    "size": 10,
+                    "number": 0,
+                    "totalElements": 1,
+                    "totalPages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
+            "style": "form",
+            "explode": true,
+            "example": [
+              "nome,asc",
+              "id,asc"
+            ]
+          }
+        ],
+        "description": "Lista pessoas cadastradas, ordenadas por nome ASC e id ASC por padrão. Não existe busca por nome nesse endpoint.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_15_get"
+      },
+      "post": {
+        "summary": "Cadastrar contato manualmente",
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contato"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "idade": null,
+                  "bairro": null,
+                  "autorizacaoContato": false,
+                  "origemCadastro": "MANUAL",
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Caminho relativo do recurso criado.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados/telefone inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "409": {
+            "description": "Telefone já em uso.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "telefone": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "idade": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32767,
+                    "nullable": true
+                  },
+                  "bairro": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "autorizacaoContato": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Não autoriza disparo automático para contato cadastrado manualmente."
+                  }
+                },
+                "required": [
+                  "nome",
+                  "telefone"
+                ]
+              },
+              "example": {
+                "nome": "Pessoa Teste",
+                "telefone": "+5511961234567",
+                "idade": null,
+                "bairro": null,
+                "autorizacaoContato": false
+              }
+            }
+          }
+        },
+        "description": "Cria contato único pelo telefone normalizado. Esta rota não cria formulário nem atendimento; para fluxo de consolidação use POST /formularios. Idade e bairro são opcionais. Contatos manuais nunca recebem primeiro disparo automático, mesmo com autorização informada.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_16_post"
+      }
+    },
+    "/api/v1/contatos/{id}": {
+      "get": {
+        "summary": "Consultar contato por ID",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contato"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "idade": null,
+                  "bairro": null,
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Retorna dados cadastrais de um contato existente.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_17_get"
+      },
+      "put": {
+        "summary": "Atualizar contato",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contato"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "idade": 25,
+                  "bairro": "Centro",
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados/telefone inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Contato não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Telefone em uso por outro contato.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "telefone": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "idade": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32767,
+                    "nullable": true
+                  },
+                  "bairro": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "autorizacaoContato": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "Valor não informado preserva a autorização atual."
+                  }
+                },
+                "required": [
+                  "nome",
+                  "telefone"
+                ]
+              },
+              "example": {
+                "nome": "Pessoa Teste",
+                "telefone": "+5511961234567",
+                "idade": 25,
+                "bairro": "Centro",
+                "autorizacaoContato": true
+              }
+            }
+          }
+        },
+        "description": "Atualiza dados do contato, preservando autorização quando omitida; registra responsável, data e valores anteriores/novos. Omitir idade ou bairro limpa o campo correspondente. Não altera dados históricos dos formulários.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_19_put"
+      }
+    },
+    "/api/v1/contatos/{id}/atendimentos": {
+      "get": {
+        "summary": "Listar histórico de atendimentos do contato",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Histórico ordenado por criação decrescente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Atendimento"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Contato não encontrado."
+          }
+        },
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "listarAtendimentosDoContato"
+      }
+    },
+    "/api/v1/contatos/{id}/primeiro-disparo/tentativas": {
+      "get": {
+        "summary": "Listar tentativas do primeiro disparo do contato",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Histórico de tentativas com status, motivo e orientação em português. Permite novo disparo indica a elegibilidade efetiva do atendimento e só pode ser verdadeiro para a tentativa mais recente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TentativaPrimeiroDisparo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Contato não encontrado."
+          }
+        },
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "listarTentativasPrimeiroDisparo"
+      }
+    },
+    "/api/v1/contatos/por-telefone": {
+      "get": {
+        "summary": "Consultar contato por telefone",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contato"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "idade": null,
+                  "bairro": null,
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Telefone ausente ou inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Contato não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "telefone",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Telefone válido; codifique + como %2B.",
+            "example": "+5511961234567"
+          }
+        ],
+        "description": "Normaliza o telefone informado e procura o cadastro correspondente. Codifique + como %2B no query string.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_18_get"
+      }
+    },
+    "/api/v1/atendimentos": {
+      "get": {
+        "summary": "Listar atendimentos",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaAtendimento"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000004",
+                      "contatoId": "00000000-0000-4000-8000-000000000003",
+                      "nome": "Pessoa Teste",
+                      "telefone": "+5511961234567",
+                      "status": "EM_ATENDIMENTO",
+                      "statusPrimeiroEnvio": "LIDO",
+                      "descricaoFalhaSimplificada": null,
+                      "orientacaoFalha": null,
+                      "criadoEm": "2026-12-04T14:00:00Z",
+                      "atualizadoEm": "2026-12-04T14:05:00Z",
+                      "aceitoEm": "2026-12-04T14:01:00Z",
+                      "primeiroEnvioEm": "2026-12-04T14:01:01Z",
+                      "primeiraEntregaEm": "2026-12-04T14:01:02Z",
+                      "primeiraLeituraEm": "2026-12-04T14:02:00Z",
+                      "primeiraRespostaEm": "2026-12-04T14:05:00Z",
+                      "encerradoEm": null,
+                      "motivoFinalizacao": null
+                    }
+                  ],
+                  "page": {
+                    "size": 10,
+                    "number": 0,
+                    "totalElements": 1,
+                    "totalPages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
+            "style": "form",
+            "explode": true,
+            "example": [
+              "criadoEm,desc",
+              "id,desc"
+            ]
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "AGUARDANDO_CONTATO",
+                "AGUARDANDO_ENTREGA",
+                "AGUARDANDO_RESPOSTA",
+                "EM_ATENDIMENTO",
+                "CONCLUIDO",
+                "ENCERRADO"
+              ]
+            }
+          }
+        ],
+        "description": "Lista atendimentos paginados com filtro opcional de status do atendimento (não statusPrimeiroEnvio). Ordenação padrão criadoEm DESC e id DESC.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: AtendimentoController → AtendimentoService → AtendimentoRepository / Atendimento; AtendimentoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_20_get"
+      }
+    },
+    "/api/v1/atendimentos/{id}": {
+      "get": {
+        "summary": "Consultar atendimento",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Atendimento"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000004",
+                  "contatoId": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "status": "EM_ATENDIMENTO",
+                  "statusPrimeiroEnvio": "LIDO",
+                  "descricaoFalhaSimplificada": null,
+                  "orientacaoFalha": null,
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:05:00Z",
+                  "aceitoEm": "2026-12-04T14:01:00Z",
+                  "primeiroEnvioEm": "2026-12-04T14:01:01Z",
+                  "primeiraEntregaEm": "2026-12-04T14:01:02Z",
+                  "primeiraLeituraEm": "2026-12-04T14:02:00Z",
+                  "primeiraRespostaEm": "2026-12-04T14:05:00Z",
+                  "encerradoEm": null,
+                  "motivoFinalizacao": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Retorna o atendimento com dados do contato, status da consolidação e primeiro envio, datas dos marcos e motivo de finalização. Não retorna conversa nem lista de eventos.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: AtendimentoController → AtendimentoService → AtendimentoRepository / Atendimento; AtendimentoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_21_get"
+      }
+    },
+    "/api/v1/atendimentos/{id}/status": {
+      "patch": {
+        "summary": "Alterar status do atendimento",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Atendimento"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000004",
+                  "contatoId": "00000000-0000-4000-8000-000000000003",
+                  "nome": "Pessoa Teste",
+                  "telefone": "+5511961234567",
+                  "status": "CONCLUIDO",
+                  "statusPrimeiroEnvio": "LIDO",
+                  "descricaoFalhaSimplificada": null,
+                  "orientacaoFalha": null,
+                  "criadoEm": "2026-12-04T14:00:00Z",
+                  "atualizadoEm": "2026-12-04T14:10:00Z",
+                  "aceitoEm": "2026-12-04T14:01:00Z",
+                  "primeiroEnvioEm": "2026-12-04T14:01:01Z",
+                  "primeiraEntregaEm": "2026-12-04T14:01:02Z",
+                  "primeiraLeituraEm": "2026-12-04T14:02:00Z",
+                  "primeiraRespostaEm": "2026-12-04T14:05:00Z",
+                  "encerradoEm": "2026-12-04T14:10:00Z",
+                  "motivoFinalizacao": "Primeiro contato concluído"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Status ausente/inválido ou motivo longo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Atendimento não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Transição proibida, atendimento finalizado ou motivo indevido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "AGUARDANDO_CONTATO",
+                      "AGUARDANDO_ENTREGA",
+                      "AGUARDANDO_RESPOSTA",
+                      "EM_ATENDIMENTO",
+                      "CONCLUIDO",
+                      "ENCERRADO"
+                    ],
+                    "description": "Use EM_ATENDIMENTO, CONCLUIDO ou ENCERRADO nas mudanças manuais. Os estados AGUARDANDO_* só são aceitos quando a solicitação mantém o estado atual."
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "example": {
+                "status": "CONCLUIDO",
+                "motivo": "Primeiro contato concluído"
+              }
+            }
+          }
+        },
+        "description": "Permite mudança manual para EM_ATENDIMENTO, CONCLUIDO ou ENCERRADO a partir de atendimento não finalizado. Estados AGUARDANDO_* são automáticos, não podem ser escolhidos como nova transição. Repetir o status atual é idempotente (não altera motivo). Finalizados não reabrem. Motivo opcional, até 500 caracteres, só na finalização; encerradoEm é preenchido nos dois estados terminais.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: AtendimentoController → AtendimentoService → AtendimentoRepository / Atendimento; AtendimentoMapper.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_22_patch"
+      }
+    },
+    "/api/v1/atendimentos/{id}/iniciar-manualmente": {
+      "post": {
+        "summary": "Iniciar acompanhamento manual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Atendimento em acompanhamento manual.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Atendimento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Somente ADMIN e SECRETARIA."
+          },
+          "404": {
+            "description": "Atendimento não encontrado."
+          },
+          "409": {
+            "description": "Contato inutilizável, atendimento finalizado ou disparo em processamento."
+          }
+        },
+        "description": "Registra responsável e horário; não simula eventos da Meta nem altera o histórico de falhas. Uma solicitação em processamento impede concorrência.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "iniciarAtendimentoManualmente"
+      }
+    },
+    "/api/v1/atendimentos/{id}/primeiro-disparo/nova-tentativa": {
+      "post": {
+        "summary": "Solicitar nova tentativa do primeiro disparo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nova tentativa solicitada; a elegibilidade é revalidada pelo backend.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Atendimento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Somente ADMIN e SECRETARIA."
+          },
+          "404": {
+            "description": "Atendimento não encontrado."
+          },
+          "409": {
+            "description": "Falha não elegível, falta de autorização, triagem pendente, entrega/resposta anterior, acompanhamento manual ou tentativa em processamento."
+          }
+        },
+        "description": "Nova tentativa é parte do primeiro disparo do contato; preserva tentativas anteriores e não cria outro disparo inicial independente.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "solicitarNovaTentativa"
+      }
+    },
+    "/api/v1/relatorios/resumo": {
+      "get": {
+        "summary": "Consultar indicadores",
+        "responses": {
+          "200": {
+            "description": "Resumo do período",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumoRelatorio"
+                },
+                "example": {
+                  "inicio": "2026-12-01",
+                  "fim": "2026-12-04",
+                  "formularios": 2,
+                  "contatosUnicos": 1,
+                  "decisoes": [
+                    {
+                      "chave": "CONVERSAO",
+                      "total": 1
+                    }
+                  ],
+                  "origens": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000002",
+                      "nome": "IM Resgate",
+                      "tipo": "EVENTO",
+                      "total": 2
+                    }
+                  ],
+                  "atendimentosPorStatus": [
+                    {
+                      "chave": "EM_ATENDIMENTO",
+                      "total": 1
+                    }
+                  ],
+                  "primeiroEnvioPorStatus": [
+                    {
+                      "chave": "LIDO",
+                      "total": 1
+                    }
+                  ],
+                  "atendimentosComResposta": 1,
+                  "atendimentosComEnvio": 1,
+                  "atendimentosComEntrega": 1,
+                  "atendimentosComLeitura": 1,
+                  "contatosNovos": 1,
+                  "contatosRecorrentes": 0,
+                  "pendenciasTriagem": 0,
+                  "atendimentosIniciadosManualmente": 0,
+                  "falhasPrimeiroDisparo": 0,
+                  "novasTentativasPrimeiroDisparo": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Período invertido, maior que 367 dias ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inclusiva (YYYY-MM-DD), fuso America/Sao_Paulo."
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inclusiva (YYYY-MM-DD), fuso America/Sao_Paulo."
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            }
+          },
+          {
+            "name": "origemId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Retorna indicadores agregados das submissões no recorte de importadoEm, no fuso America/Sao_Paulo. Datas inclusivas; fim padrão hoje, início padrão fim menos 29 dias. Máximo 367 dias inclusivos. Filtros tipo e origemId combinam por AND. formularios e origens.total contam submissões; contatosUnicos conta contatos distintos vinculados. decisoes conta formulários por decisão. Contatos novos/recorrentes são contagens distintas e exclusivas no período; pendências contam formulários sem vínculo. Atendimentos/status/marcos refletem o estado atual dos contatos desse recorte, não somente eventos ocorridos no período. O relatório também separa início manual, falhas e novas tentativas. Entrega comprova envio; leitura comprova ambos. Agrupamentos sem ocorrência são omitidos (arrays vazios quando sem dados); origem legada pode ter id/nome/tipo nulos.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: RelatorioController → RelatorioService (JdbcClient, consultas SQL).",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_27_get"
+      }
+    },
+    "/api/v1/integracoes/n8n/primeiro-disparo/reservas": {
+      "post": {
+        "summary": "Reservar primeiro disparo",
+        "responses": {
+          "201": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservaPrimeiroDisparo"
+                },
+                "example": {
+                  "atendimentoId": "00000000-0000-4000-8000-000000000004",
+                  "reservaId": "00000000-0000-4000-8000-000000000006",
+                  "contatoId": "00000000-0000-4000-8000-000000000003",
+                  "telefone": "+5511961234567",
+                  "nome": "Pessoa Teste"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Sem candidato elegível"
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token de integração ausente ou inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "n8nToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contatoId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  }
+                }
+              },
+              "examples": {
+                "proximo": {
+                  "value": {}
+                },
+                "porContato": {
+                  "value": {
+                    "contatoId": "00000000-0000-4000-8000-000000000003"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Reserva atendimento AGUARDANDO_CONTATO com statusPrimeiroEnvio PENDENTE; muda primeiro envio para EM_ENVIO. Corpo {} busca próximo pendente; contatoId direciona a busca. A resposta inclui o nome do contato em nome, disponível para preencher a variável {{1}} do template, além dos IDs e telefone. 204 quando não há candidato elegível, inclusive contato informado inexistente. A API não envia mensagem; o n8n envia e registra resultado. Não repetir envio após resultado incerto sem conciliação; não existe retry/reset público de reserva.\n\nAcesso: Token n8n. Manutenção: PrimeiroDisparoController → PrimeiroDisparoService → AtendimentoRepository / Atendimento; EventoWhatsappService.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_28_post"
+      }
+    },
+    "/api/v1/integracoes/n8n/primeiro-disparo/reservas/{reservaId}/resultado": {
+      "put": {
+        "summary": "Registrar resultado do disparo",
+        "responses": {
+          "204": {
+            "description": "Operação aceita, sem corpo"
+          },
+          "400": {
+            "description": "Nenhuma ou ambas alternativas válidas informadas, ou campo inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token de integração ausente ou inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Reserva não encontrada.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resultado conflitante ou ID Meta já utilizado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "n8nToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Informe exatamente um resultado. O campo da outra alternativa pode ser omitido ou enviado como null.",
+                "properties": {
+                  "metaMessageId": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "nullable": true
+                  },
+                  "codigoFalha": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,20}$",
+                    "nullable": true
+                  },
+                  "descricaoFalhaOriginal": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "nullable": true
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "metaMessageId"
+                    ],
+                    "properties": {
+                      "metaMessageId": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "codigoFalha": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "codigoFalha"
+                    ],
+                    "properties": {
+                      "codigoFalha": {
+                        "type": "string",
+                        "pattern": "^[0-9]{1,20}$"
+                      },
+                      "metaMessageId": {
+                        "type": "string",
+                        "nullable": true,
+                        "pattern": "^\\s*$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "examples": {
+                "aceito": {
+                  "value": {
+                    "metaMessageId": "wamid.exemplo.saida"
+                  }
+                },
+                "falha": {
+                  "value": {
+                    "codigoFalha": "131000",
+                    "descricaoFalhaOriginal": "Descrição original retornada pelo provedor."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Registra exatamente uma alternativa: metaMessageId (aceitação pela Meta) ou codigoFalha (falha confirmada pela Meta). Aceitação muda statusPrimeiroEnvio para ACEITO e atendimento aguardando contato para AGUARDANDO_ENTREGA; eventos pendentes são processados. Falha confirmada muda primeiro envio para FALHA. Resultado idêntico é aceito novamente; resultado diferente ou ID Meta associado a outro disparo gera 409. Aceitação não comprova entrega. Não informe codigoFalha para timeout ou outro resultado incerto; mantenha a reserva em processamento até conciliar a resposta ou receber confirmação por evento. Não há reenvio automático.\n\nAcesso: Token n8n. Manutenção: PrimeiroDisparoController → PrimeiroDisparoService → AtendimentoRepository / Atendimento; EventoWhatsappService.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_29_put"
+      }
+    },
+    "/api/v1/integracoes/n8n/whatsapp/eventos": {
+      "post": {
+        "summary": "Registrar evento do primeiro envio",
+        "responses": {
+          "204": {
+            "description": "Operação aceita, sem corpo"
+          },
+          "400": {
+            "description": "Status, timestamp, identificador, código ou número comercial inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token de integração ausente ou inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "n8nToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "metaMessageId": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "telefone": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "nullable": true
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,12}$",
+                    "description": "Segundos Unix, enviados como texto"
+                  },
+                  "phoneNumberId": {
+                    "type": "string",
+                    "description": "Obrigatório quando WHATSAPP_PHONE_NUMBER_ID estiver configurado",
+                    "maxLength": 64,
+                    "nullable": true
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "sent",
+                      "delivered",
+                      "read",
+                      "failed"
+                    ]
+                  },
+                  "codigoFalha": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,20}$",
+                    "nullable": true
+                  },
+                  "descricaoFalhaOriginal": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "metaMessageId",
+                  "status",
+                  "timestamp"
+                ]
+              },
+              "examples": {
+                "entrega": {
+                  "value": {
+                    "metaMessageId": "wamid.exemplo.saida",
+                    "status": "delivered",
+                    "timestamp": "1796392862",
+                    "telefone": "+5511961234567",
+                    "phoneNumberId": "123456789012345"
+                  }
+                },
+                "falha": {
+                  "value": {
+                    "metaMessageId": "wamid.exemplo.saida",
+                    "status": "failed",
+                    "timestamp": "1796392862",
+                    "telefone": "+5511961234567",
+                    "phoneNumberId": "123456789012345",
+                    "codigoFalha": "131000",
+                    "descricaoFalhaOriginal": "Descrição original retornada pelo provedor."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Recebe metadados de evento, não o envelope completo da Meta. Associa pelo metaMessageId e deduplica por identificador, tipo e horário. Em falha, aceita código e descrição original, armazena classificação e data/hora; códigos desconhecidos permanecem desconhecidos. O endpoint ainda não recebe o envelope completo do provedor. 204 também em duplicata ou sem associação. Não aceita arrays.\n\nAcesso: Token n8n. Manutenção: EventoWhatsappController → EventoWhatsappService → EventoWhatsappRepository / AtendimentoRepository; ValidadorNumeroWhatsapp.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_30_post"
+      }
+    },
+    "/api/v1/integracoes/n8n/whatsapp/respostas": {
+      "post": {
+        "summary": "Registrar resposta recebida",
+        "responses": {
+          "204": {
+            "description": "Operação aceita, sem corpo"
+          },
+          "400": {
+            "description": "Campos inválidos ou número comercial não autorizado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token de integração ausente ou inválido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "n8nToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "metaMessageId": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "telefone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{8,15}$"
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,12}$",
+                    "description": "Segundos Unix, enviados como texto"
+                  },
+                  "phoneNumberId": {
+                    "type": "string",
+                    "description": "Obrigatório quando WHATSAPP_PHONE_NUMBER_ID estiver configurado",
+                    "maxLength": 64,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "metaMessageId",
+                  "telefone",
+                  "timestamp"
+                ]
+              },
+              "example": {
+                "metaMessageId": "wamid.exemplo.entrada",
+                "telefone": "551161234567",
+                "timestamp": "1796393100",
+                "phoneNumberId": "123456789012345"
+              }
+            }
+          }
+        },
+        "description": "Recebe metadados da mensagem de entrada, não seu texto. Usa o ID da mensagem recebida para deduplicar (mesmo ID RESPONDIDO é ignorado mesmo com timestamp diferente). Normaliza remetente e tenta variante brasileira sem nono dígito; associa somente se encontrar um contato inequívoco com atendimento. Não cria contato desconhecido. Respostas anteriores à criação do atendimento, finalizados ou aguardando contato sem reserva são ignoradas na transição. Quando elegível, status passa a EM_ATENDIMENTO e mantém a menor data de resposta aceita; primeiro envio não muda. Evento sem associação fica pendente; repetição não o reprocessa automaticamente. 204 não garante mudança de status. Não aceita arrays.\n\nAcesso: Token n8n. Manutenção: RespostaWhatsappController → RespostaWhatsappService → EventoWhatsappRepository / ContatoRepository / AtendimentoRepository; NormalizadorTelefone e ValidadorNumeroWhatsapp.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_31_post"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT obtido em POST /api/v1/auth/login."
+      },
+      "n8nToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Integracao-Token",
+        "description": "Credencial exclusiva para as rotas n8n. Também é exigida quando a chamada inclui Authorization. O JWT segue reservado para as rotas de gestão."
+      }
+    },
+    "schemas": {
+      "FormularioRecebido": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador da submissão recebida, não do contato."
+          }
+        },
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "CorrigirFormularioRequest": {
+        "type": "object",
+        "required": [
+          "nome",
+          "telefone",
+          "origemId",
+          "tipoDecisao"
+        ],
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "telefone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "origemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipoDecisao": {
+            "type": "string",
+            "enum": [
+              "CONVERSAO",
+              "RECONCILIACAO"
+            ]
+          },
+          "autorizacaoContato": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ContagemRelatorio": {
+        "type": "object",
+        "required": [
+          "chave",
+          "total"
+        ],
+        "properties": {
+          "chave": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "example": {
+          "chave": "CONVERSAO",
+          "total": 1
+        }
+      },
+      "ContagemOrigem": {
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "tipo",
+          "total"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "nome": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "CULTO",
+              "GI",
+              "EVENTO",
+              "BALCAO_CONEXAO",
+              null
+            ],
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "nome": "IM Resgate",
+          "tipo": "EVENTO",
+          "total": 2
+        }
+      },
+      "ResumoRelatorio": {
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "formularios",
+          "contatosUnicos",
+          "decisoes",
+          "origens",
+          "atendimentosPorStatus",
+          "primeiroEnvioPorStatus",
+          "atendimentosComResposta",
+          "atendimentosComEnvio",
+          "atendimentosComEntrega",
+          "atendimentosComLeitura",
+          "contatosNovos",
+          "contatosRecorrentes",
+          "pendenciasTriagem",
+          "atendimentosIniciadosManualmente",
+          "falhasPrimeiroDisparo",
+          "novasTentativasPrimeiroDisparo"
+        ],
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "description": "Primeiro dia inclusivo."
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "description": "Último dia inclusivo."
+          },
+          "formularios": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Total de submissões."
+          },
+          "contatosUnicos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Pessoas vinculadas distintas."
+          },
+          "decisoes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            },
+            "description": "Array de chave/total de decisões por formulário recebido."
+          },
+          "origens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemOrigem"
+            },
+            "description": "Array id/nome/tipo/total de submissões por origem."
+          },
+          "atendimentosPorStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            },
+            "description": "Array chave/total de estados atuais de consolidação."
+          },
+          "primeiroEnvioPorStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            },
+            "description": "Array chave/total de estados atuais do primeiro envio."
+          },
+          "atendimentosComResposta": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Atendimentos com primeiraRespostaEm."
+          },
+          "atendimentosComEnvio": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Atendimentos com envio, entrega ou leitura registrada."
+          },
+          "atendimentosComEntrega": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Atendimentos com entrega ou leitura registrada."
+          },
+          "atendimentosComLeitura": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Atendimentos com leitura registrada."
+          },
+          "contatosNovos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Contatos distintos sem submissão recorrente no período."
+          },
+          "contatosRecorrentes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Contatos distintos com submissão recorrente no período; classificação exclusiva."
+          },
+          "pendenciasTriagem": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Formulários sem triagem concluída no período."
+          },
+          "atendimentosIniciadosManualmente": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "falhasPrimeiroDisparo": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "novasTentativasPrimeiroDisparo": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "example": {
+          "inicio": "2026-12-01",
+          "fim": "2026-12-04",
+          "formularios": 2,
+          "contatosUnicos": 1,
+          "decisoes": [
+            {
+              "chave": "CONVERSAO",
+              "total": 1
+            }
+          ],
+          "origens": [
+            {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "nome": "IM Resgate",
+              "tipo": "EVENTO",
+              "total": 2
+            }
+          ],
+          "atendimentosPorStatus": [
+            {
+              "chave": "EM_ATENDIMENTO",
+              "total": 1
+            }
+          ],
+          "primeiroEnvioPorStatus": [
+            {
+              "chave": "LIDO",
+              "total": 1
+            }
+          ],
+          "atendimentosComResposta": 1,
+          "atendimentosComEnvio": 1,
+          "atendimentosComEntrega": 1,
+          "atendimentosComLeitura": 1,
+          "contatosNovos": 1,
+          "contatosRecorrentes": 0,
+          "pendenciasTriagem": 0,
+          "atendimentosIniciadosManualmente": 0,
+          "falhasPrimeiroDisparo": 0,
+          "novasTentativasPrimeiroDisparo": 0
+        }
+      },
+      "OrigemFormulario": {
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "tipo",
+          "ativa"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do recurso."
+          },
+          "nome": {
+            "type": "string",
+            "description": "Nome exibido ao usuário."
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "CULTO",
+              "GI",
+              "EVENTO",
+              "BALCAO_CONEXAO"
+            ],
+            "description": "Categoria fixa."
+          },
+          "ativa": {
+            "type": "boolean",
+            "description": "Disponibilidade para novas submissões."
+          }
+        },
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "nome": "IM Resgate",
+          "tipo": "EVENTO",
+          "ativa": true
+        }
+      },
+      "Atendimento": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do recurso."
+          },
+          "contatoId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Pessoa vinculada ao atendimento."
+          },
+          "nome": {
+            "type": "string",
+            "description": "Nome atual do contato."
+          },
+          "telefone": {
+            "type": "string",
+            "description": "Telefone atual do contato."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AGUARDANDO_CONTATO",
+              "AGUARDANDO_ENTREGA",
+              "AGUARDANDO_RESPOSTA",
+              "EM_ATENDIMENTO",
+              "CONCLUIDO",
+              "ENCERRADO"
+            ],
+            "description": "Estado da consolidação."
+          },
+          "statusPrimeiroEnvio": {
+            "type": "string",
+            "enum": [
+              "PENDENTE",
+              "EM_ENVIO",
+              "ACEITO",
+              "ENVIADO",
+              "ENTREGUE",
+              "LIDO",
+              "FALHA"
+            ],
+            "description": "Estado da mensagem inicial."
+          },
+          "descricaoFalhaSimplificada": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo da falha em português, quando a mensagem falhou."
+          },
+          "orientacaoFalha": {
+            "type": "string",
+            "nullable": true,
+            "description": "Orientação em português para resolver a falha."
+          },
+          "criadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Criação do atendimento."
+          },
+          "atualizadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Última atualização do atendimento."
+          },
+          "aceitoEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Aceitação registrada pela API, não entrega."
+          },
+          "primeiroEnvioEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Horário do primeiro evento sent."
+          },
+          "primeiraEntregaEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Primeiro evento delivered."
+          },
+          "primeiraLeituraEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Primeiro evento read."
+          },
+          "primeiraRespostaEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Menor horário de resposta elegível registrado."
+          },
+          "encerradoEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Momento de CONCLUIDO ou ENCERRADO."
+          },
+          "motivoFinalizacao": {
+            "type": "string",
+            "nullable": true,
+            "description": "Observação opcional de finalização, não histórico."
+          },
+          "iniciadoManualmente": {
+            "type": "boolean"
+          },
+          "iniciadoManualmenteEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "iniciadoManualmentePor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "permiteNovoDisparo": {
+            "type": "boolean",
+            "description": "Elegibilidade atual, revalidada pelo backend ao solicitar."
+          }
+        },
+        "required": [
+          "id",
+          "contatoId",
+          "nome",
+          "telefone",
+          "status",
+          "statusPrimeiroEnvio",
+          "descricaoFalhaSimplificada",
+          "orientacaoFalha",
+          "criadoEm",
+          "atualizadoEm",
+          "aceitoEm",
+          "primeiroEnvioEm",
+          "primeiraEntregaEm",
+          "primeiraLeituraEm",
+          "primeiraRespostaEm",
+          "encerradoEm",
+          "motivoFinalizacao",
+          "iniciadoManualmente",
+          "iniciadoManualmenteEm",
+          "iniciadoManualmentePor",
+          "permiteNovoDisparo"
+        ],
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "contatoId": "00000000-0000-4000-8000-000000000003",
+          "nome": "Pessoa Teste",
+          "telefone": "+5511961234567",
+          "status": "EM_ATENDIMENTO",
+          "statusPrimeiroEnvio": "LIDO",
+          "descricaoFalhaSimplificada": null,
+          "orientacaoFalha": null,
+          "criadoEm": "2026-12-04T14:00:00Z",
+          "atualizadoEm": "2026-12-04T14:05:00Z",
+          "aceitoEm": "2026-12-04T14:01:00Z",
+          "primeiroEnvioEm": "2026-12-04T14:01:01Z",
+          "primeiraEntregaEm": "2026-12-04T14:01:02Z",
+          "primeiraLeituraEm": "2026-12-04T14:02:00Z",
+          "primeiraRespostaEm": "2026-12-04T14:05:00Z",
+          "encerradoEm": null,
+          "motivoFinalizacao": null,
+          "iniciadoManualmente": false,
+          "iniciadoManualmenteEm": null,
+          "iniciadoManualmentePor": null,
+          "permiteNovoDisparo": false
+        }
+      },
+      "TentativaPrimeiroDisparo": {
+        "type": "object",
+        "required": [
+          "id",
+          "atendimentoId",
+          "status",
+          "descricaoFalhaSimplificada",
+          "orientacaoFalha",
+          "permiteNovoDisparo",
+          "iniciadoEm",
+          "concluidoEm",
+          "falhouEm"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "atendimentoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "EM_ENVIO",
+              "ACEITO",
+              "ENVIADO",
+              "ENTREGUE",
+              "LIDO",
+              "FALHA"
+            ]
+          },
+          "descricaoFalhaSimplificada": {
+            "type": "string",
+            "nullable": true
+          },
+          "orientacaoFalha": {
+            "type": "string",
+            "nullable": true,
+            "description": "Orientação em português para resolver a falha."
+          },
+          "permiteNovoDisparo": {
+            "type": "boolean",
+            "description": "Elegibilidade efetiva do atendimento; só é verdadeira para a tentativa mais recente quando todas as regras de reenvio permitem a solicitação manual."
+          },
+          "iniciadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "concluidoEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "falhouEm": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "Contato": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do recurso."
+          },
+          "nome": {
+            "type": "string",
+            "description": "Nome cadastral."
+          },
+          "telefone": {
+            "type": "string",
+            "description": "Telefone normalizado E.164."
+          },
+          "idade": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "description": "Opcional, inteiro não negativo.",
+            "maximum": 32767
+          },
+          "bairro": {
+            "type": "string",
+            "nullable": true,
+            "description": "Opcional."
+          },
+          "autorizacaoContato": {
+            "type": "boolean",
+            "description": "Autorização explícita; não se presume para registros antigos."
+          },
+          "origemCadastro": {
+            "type": "string",
+            "enum": [
+              "FORMULARIO",
+              "IMPORTACAO",
+              "MANUAL",
+              "LEGADO"
+            ]
+          },
+          "criadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Criação do contato."
+          },
+          "atualizadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Última atualização."
+          }
+        },
+        "required": [
+          "id",
+          "nome",
+          "telefone",
+          "idade",
+          "bairro",
+          "autorizacaoContato",
+          "origemCadastro",
+          "criadoEm",
+          "atualizadoEm"
+        ],
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "nome": "Pessoa Teste",
+          "telefone": "+5511961234567",
+          "idade": null,
+          "bairro": null,
+          "autorizacaoContato": false,
+          "origemCadastro": "FORMULARIO",
+          "criadoEm": "2026-12-04T14:00:00Z",
+          "atualizadoEm": "2026-12-04T14:00:00Z"
+        }
+      },
+      "Formulario": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do recurso."
+          },
+          "dadosOriginais": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Objeto JSON com chaves originais; varia entre formulário público e planilha."
+          },
+          "dadosCorrigidos": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Últimos dados corrigidos; os dados originais permanecem preservados."
+          },
+          "statusTriagem": {
+            "type": "string",
+            "enum": [
+              "PENDENTE",
+              "VINCULADO",
+              "DADOS_INSUFICIENTES",
+              "NUMERO_INCORRETO",
+              "TELEFONE_EM_USO",
+              "DECISAO_AUSENTE",
+              "DECISAO_INVALIDA"
+            ],
+            "description": "Resultado da vinculação."
+          },
+          "contatoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Nulo quando não vinculado."
+          },
+          "importadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Momento de entrada no sistema, inclusive formulário público."
+          },
+          "origemId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Origem cadastrada; nulo somente legado."
+          },
+          "tipoDecisao": {
+            "type": "string",
+            "enum": [
+              "CONVERSAO",
+              "RECONCILIACAO"
+            ],
+            "nullable": true
+          },
+          "autorizacaoContato": {
+            "type": "boolean",
+            "description": "Autorização explícita registrada para o formulário."
+          },
+          "recorrente": {
+            "type": "boolean"
+          },
+          "atendimentoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "atendimentoAtivoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "dadosOriginais",
+          "dadosCorrigidos",
+          "statusTriagem",
+          "contatoId",
+          "importadoEm",
+          "origemId",
+          "tipoDecisao",
+          "autorizacaoContato",
+          "recorrente",
+          "atendimentoId",
+          "atendimentoAtivoId"
+        ],
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "dadosOriginais": {
+            "Origem": "IM Resgate",
+            "Tipo de origem": "EVENTO",
+            "Nome": "Pessoa Teste",
+            "Telefone": "+5511961234567",
+            "Conversão ou Reconciliação": "Conversão",
+            "Autorização para contato": "Sim"
+          },
+          "dadosCorrigidos": null,
+          "statusTriagem": "VINCULADO",
+          "contatoId": "00000000-0000-4000-8000-000000000003",
+          "importadoEm": "2026-12-04T14:00:00Z",
+          "origemId": "00000000-0000-4000-8000-000000000002",
+          "tipoDecisao": "CONVERSAO",
+          "autorizacaoContato": true,
+          "recorrente": false,
+          "atendimentoId": "00000000-0000-4000-8000-000000000004",
+          "atendimentoAtivoId": "00000000-0000-4000-8000-000000000004"
+        }
+      },
+      "ImportacaoFormulario": {
+        "type": "object",
+        "properties": {
+          "recebidos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Linhas de dados consideradas."
+          },
+          "importados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Novas linhas persistidas."
+          },
+          "jaImportados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Linhas ignoradas por chave de importação repetida."
+          },
+          "resultados": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Mapa status de triagem → quantidade de novas linhas."
+          }
+        },
+        "required": [
+          "recebidos",
+          "importados",
+          "jaImportados",
+          "resultados"
+        ],
+        "example": {
+          "recebidos": 4,
+          "importados": 3,
+          "jaImportados": 1,
+          "resultados": {
+            "VINCULADO": 2,
+            "NUMERO_INCORRETO": 1
+          }
+        }
+      },
+      "Usuario": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do recurso."
+          },
+          "nome": {
+            "type": "string",
+            "description": "Nome da conta."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "E-mail normalizado."
+          },
+          "perfil": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "SECRETARIA",
+              "USUARIO"
+            ],
+            "description": "Papel de acesso."
+          },
+          "ativo": {
+            "type": "boolean",
+            "description": "Conta habilitada."
+          },
+          "criadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Data de cadastro."
+          }
+        },
+        "required": [
+          "id",
+          "nome",
+          "email",
+          "perfil",
+          "ativo",
+          "criadoEm"
+        ],
+        "example": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "nome": "Secretaria Teste",
+          "email": "secretaria@example.test",
+          "perfil": "SECRETARIA",
+          "ativo": true,
+          "criadoEm": "2026-12-04T14:00:00Z"
+        }
+      },
+      "Token": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "JWT assinado para uso no Authorization."
+          },
+          "tokenType": {
+            "type": "string",
+            "description": "Bearer."
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Duração nominal em segundos (3600)."
+          },
+          "usuario": {
+            "$ref": "#/components/schemas/Usuario"
+          }
+        },
+        "required": [
+          "accessToken",
+          "tokenType",
+          "expiresIn",
+          "usuario"
+        ],
+        "example": {
+          "accessToken": "<JWT retornado pela API>",
+          "tokenType": "Bearer",
+          "expiresIn": 3600,
+          "usuario": {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "nome": "Secretaria Teste",
+            "email": "secretaria@example.test",
+            "perfil": "SECRETARIA",
+            "ativo": true,
+            "criadoEm": "2026-12-04T14:00:00Z"
+          }
+        }
+      },
+      "ReservaPrimeiroDisparo": {
+        "type": "object",
+        "properties": {
+          "atendimentoId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Atendimento reservado."
+          },
+          "reservaId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador usado na rota de resultado."
+          },
+          "contatoId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Contato associado."
+          },
+          "telefone": {
+            "type": "string",
+            "description": "Destinatário normalizado."
+          },
+          "nome": {
+            "type": "string",
+            "description": "Nome do contato, para preencher a variável {{1}} do template."
+          }
+        },
+        "required": [
+          "atendimentoId",
+          "reservaId",
+          "contatoId",
+          "telefone",
+          "nome"
+        ],
+        "example": {
+          "atendimentoId": "00000000-0000-4000-8000-000000000004",
+          "reservaId": "00000000-0000-4000-8000-000000000006",
+          "contatoId": "00000000-0000-4000-8000-000000000003",
+          "telefone": "+5511961234567",
+          "nome": "Pessoa Teste"
+        }
+      },
+      "Paginacao": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "size",
+          "number",
+          "totalElements",
+          "totalPages"
+        ],
+        "example": {
+          "size": 10,
+          "number": 0,
+          "totalElements": 1,
+          "totalPages": 1
+        }
+      },
+      "PaginaAtendimento": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Atendimento"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Paginacao"
+          }
+        },
+        "required": [
+          "content",
+          "page"
+        ],
+        "example": {
+          "content": [
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "contatoId": "00000000-0000-4000-8000-000000000003",
+              "nome": "Pessoa Teste",
+              "telefone": "+5511961234567",
+              "status": "EM_ATENDIMENTO",
+              "statusPrimeiroEnvio": "LIDO",
+              "codigoFalha": null,
+              "criadoEm": "2026-12-04T14:00:00Z",
+              "atualizadoEm": "2026-12-04T14:05:00Z",
+              "aceitoEm": "2026-12-04T14:01:00Z",
+              "primeiroEnvioEm": "2026-12-04T14:01:01Z",
+              "primeiraEntregaEm": "2026-12-04T14:01:02Z",
+              "primeiraLeituraEm": "2026-12-04T14:02:00Z",
+              "primeiraRespostaEm": "2026-12-04T14:05:00Z",
+              "encerradoEm": null,
+              "motivoFinalizacao": null
+            }
+          ],
+          "page": {
+            "size": 10,
+            "number": 0,
+            "totalElements": 1,
+            "totalPages": 1
+          }
+        }
+      },
+      "PaginaContato": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contato"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Paginacao"
+          }
+        },
+        "required": [
+          "content",
+          "page"
+        ],
+        "example": {
+          "content": [
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "nome": "Pessoa Teste",
+              "telefone": "+5511961234567",
+              "idade": null,
+              "bairro": null,
+              "criadoEm": "2026-12-04T14:00:00Z",
+              "atualizadoEm": "2026-12-04T14:00:00Z"
+            }
+          ],
+          "page": {
+            "size": 10,
+            "number": 0,
+            "totalElements": 1,
+            "totalPages": 1
+          }
+        }
+      },
+      "PaginaFormulario": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Formulario"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Paginacao"
+          }
+        },
+        "required": [
+          "content",
+          "page"
+        ],
+        "example": {
+          "content": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "dadosOriginais": {
+                "Origem": "IM Resgate",
+                "Tipo de origem": "EVENTO",
+                "Nome": "Pessoa Teste",
+                "Telefone": "+5511961234567",
+                "Conversão ou Reconciliação": "Conversão"
+              },
+              "statusTriagem": "VINCULADO",
+              "contatoId": "00000000-0000-4000-8000-000000000003",
+              "importadoEm": "2026-12-04T14:00:00Z",
+              "origemId": "00000000-0000-4000-8000-000000000002"
+            }
+          ],
+          "page": {
+            "size": 10,
+            "number": 0,
+            "totalElements": 1,
+            "totalPages": 1
+          }
+        }
+      },
+      "PaginaUsuario": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Usuario"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Paginacao"
+          }
+        },
+        "required": [
+          "content",
+          "page"
+        ],
+        "example": {
+          "content": [
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "nome": "Secretaria Teste",
+              "email": "secretaria@example.test",
+              "perfil": "SECRETARIA",
+              "ativo": true,
+              "criadoEm": "2026-12-04T14:00:00Z"
+            }
+          ],
+          "page": {
+            "size": 20,
+            "number": 0,
+            "totalElements": 1,
+            "totalPages": 1
+          }
+        }
+      },
+      "Problema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "erros": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "example": {
+          "type": "about:blank",
+          "title": "Dados inválidos",
+          "status": 400,
+          "detail": "Confira os campos informados.",
+          "instance": "/api/v1/formularios",
+          "erros": {
+            "origemId": "Informe a origem."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+CREATE TABLE usuarios (
+ id UUID PRIMARY KEY,
+ nome VARCHAR(150) NOT NULL CHECK (btrim(nome) <> ''),
+ email VARCHAR(254) NOT NULL UNIQUE CHECK (email = lower(btrim(email))),
+ senha_hash VARCHAR(100) NOT NULL,
+ perfil VARCHAR(16) NOT NULL CHECK (perfil IN ('ADMIN','SECRETARIA')),
+ ativo BOOLEAN NOT NULL DEFAULT TRUE,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ versao_token BIGINT NOT NULL DEFAULT 0
+);
