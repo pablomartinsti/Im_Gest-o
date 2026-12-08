@@ -2,7 +2,7 @@
 
 O IM Gestão é a API da Igreja Batista Imagine. A primeira versão reúne o acesso da equipe e o trabalho do Ministério de Consolidação, desde o recebimento de formulários até o primeiro contato por WhatsApp e a consulta de indicadores.
 
-A versão atual é **0.1.0-SNAPSHOT**, em desenvolvimento e homologação. A primeira entrega estável prevista será identificada como **1.0.0**. O contrato REST usa o prefixo **/api/v1**.
+A versão publicada anteriormente no GitHub é **v0.1.0-rc.1**. A próxima imagem de homologação está configurada para **v0.1.0-rc.2**, sem alterar ou substituir a tag anterior. O `pom.xml` continua em **0.1.0-SNAPSHOT** para o desenvolvimento; as imagens de release recebem a versão da tag Git, não a versão Maven. A primeira entrega estável prevista será identificada como **1.0.0**. O contrato REST usa o prefixo **/api/v1**.
 
 ## Estrutura
 
@@ -52,6 +52,10 @@ Copie [`.env.example`](.env.example) para `.env` em instalações novas. Para um
 | `CORS_ORIGINS` | URLs completas do front-end separadas por vírgula e sem barra final. Padrão local `http://localhost:4200` |
 | `N8N_API_TOKEN` | Credencial `X-Integracao-Token` entre n8n e Java. Valor vazio bloqueia essas rotas |
 | `WHATSAPP_PHONE_NUMBER_ID` | Identificador do número comercial na Meta. Quando configurado, é exigido nos callbacks de eventos e respostas |
+| `IM_GESTAO_IMAGE` | Imagem GHCR versionada usada pelo Compose de homologação/produção; exemplo no `.env.example` |
+| `API_MEMORY_LIMIT` | Limite de memória do container Java; padrão `512m` no Compose de produção |
+| `JAVA_TOOL_OPTIONS` | Opções da JVM; padrão `-Xmx256m` no Compose de produção |
+| `POSTGRES_MEMORY_LIMIT` | Limite de memória do PostgreSQL da aplicação; padrão `256m` no Compose de produção |
 
 Em desenvolvimento, a chave JWT vazia gera uma chave efêmera. O Compose de produção exige chave permanente, token de integração, ID do número e origens CORS. O emissor JWT continua `im-consolidacao` para preservar a compatibilidade com tokens já emitidos; não houve troca nesta refatoração. Com a mesma chave, a mesma conta ativa e a mesma versão de token, tokens ainda válidos seguem aceitos até a expiração.
 
@@ -82,14 +86,34 @@ O último resultado automatizado informado para o projeto foi **138 testes, 0 fa
 
 ## Docker em homologação e produção
 
-Combine [`compose.yaml`](compose.yaml) e [`compose.prod.yaml`](compose.prod.yaml). O projeto `im-gestao` sobe a API e o PostgreSQL da aplicação. O volume padrão é `im-gestao_postgres_dados`. O [n8n](integracoes/n8n/README.md) usa outro projeto e seu próprio banco.
+Combine [`compose.yaml`](compose.yaml) e [`compose.prod.yaml`](compose.prod.yaml). O projeto `im-gestao` sobe a API e o PostgreSQL da aplicação. O Compose de produção usa uma imagem pronta do GHCR e não compila Java na VPS. O volume padrão é `im-gestao_postgres_dados`. O [n8n](integracoes/n8n/README.md) usa outro projeto e seu próprio banco.
 
 ```bash
+cp .env.example .env
+# Edite .env com credenciais fortes e a tag de imagem aprovada.
 docker compose -f compose.yaml -f compose.prod.yaml config --quiet
-docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+docker compose -f compose.yaml -f compose.prod.yaml pull api
+docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
+O GHCR é privado: autentique o usuário da VPS no `ghcr.io` com um token autorizado a ler o pacote antes do `pull`. Não grave o token no `.env` nem no repositório. Os limites iniciais de homologação são `API_MEMORY_LIMIT=512m`, `JAVA_TOOL_OPTIONS=-Xmx256m` e `POSTGRES_MEMORY_LIMIT=256m`; ajuste-os por ambiente e valide o consumo real na VPS antes de ampliar o uso.
+
+Para desenvolvimento, o Dockerfile continua compilando o projeto localmente: `docker build -t im-gestao:local .`. O fluxo normal de desenvolvimento também pode iniciar o PostgreSQL pelo Compose e executar a aplicação com Maven/VS Code, conforme [Executar localmente](#executar-localmente).
+
 Em uma VPS, encaminhe o proxy HTTPS do host para `127.0.0.1:8083`. O PostgreSQL também fica no loopback do host. Configure as origens CORS e os limites de requisições no proxy para o formulário público e o login. Informe claramente no formulário que o envio solicita acompanhamento pelo WhatsApp e registra a autorização obtida na coleta. Antes de ligar o disparo automático para um formulário aberto, avalie a triagem ou proteção antispam da igreja. Se usar ngrok no desenvolvimento, alinhe a porta do túnel com a do Java.
+
+### Versionamento e publicação da imagem
+
+O workflow preserva a CI existente (`clean verify`) em pushes de branches, pull requests e execuções manuais. Em uma tag `v*`, ele executa os mesmos testes e somente publica a imagem se o job de testes terminar com sucesso. A imagem `ghcr.io/pablomartinsti/im-gestao` recebe a tag Git (por exemplo, `v0.1.0-rc.2`) e uma tag de commit `sha-...`; `latest` não é publicada.
+
+O `.env.example` aponta para a próxima versão de homologação, `v0.1.0-rc.2`. Após a aprovação e integração desta configuração, crie e publique essa nova tag para disparar o workflow; ele executa os testes e só então publica a imagem. A tag anterior `v0.1.0-rc.1` permanece intacta e não será reutilizada. Para versões futuras, crie tags SemVer novas e únicas (`vMAJOR.MINOR.PATCH` ou `vMAJOR.MINOR.PATCH-rc.N`); nunca reutilize nem mova tags publicadas.
+
+```bash
+git tag -a v0.1.0-rc.2 -m "Release v0.1.0-rc.2"
+git push origin v0.1.0-rc.2
+```
+
+Mantenha o pacote GHCR privado e confira as permissões de leitura para a conta/token usado na VPS. Se o GitHub não associar automaticamente o pacote privado ao repositório privado, configure a associação e o acesso do repositório nas configurações do pacote. A publicação não instala nem atualiza serviços na VPS: primeiro valide a imagem e os limites em homologação. Consulte o [registro da Etapa 6](docs/homologacao/etapa-6-relatorio.md).
 
 ## Banco existente e migração
 
@@ -154,8 +178,8 @@ O contrato OpenAPI pode ser importado no Postman. Não há uma coleção Postman
 | 2 — Regras de consolidação | Concluída |
 | 3 — Homologação e documentação da API | Concluída |
 | 4 — Integração n8n e WhatsApp | Homologação funcional concluída |
-| 5 — GitHub e CI | Próxima etapa; o workflow de CI está definido, mas ainda não foi validado no GitHub |
-| 6 — Implantação na VPS e CD | Pendente |
+| 5 — GitHub e CI | CI existente; publicação condicional da imagem preparada, validação no GitHub pendente |
+| 6 — Preparação da implantação | Configuração de imagem e documentação preparadas; publicação/homologação na VPS aguardam aprovação |
 | 7 — Homologação final da V1 | Pendente, após implantação na VPS |
 
 A homologação funcional da Etapa 4 não equivale à validação em produção. Antes da VPS, ainda é necessário fixar a versão do n8n, revisar a segurança do webhook externo, provisionar e proteger segredos, validar proxy/TLS, firewall, backups/restauração, limites do formulário público e operação dos workflows. Consulte o [relatório da Etapa 4](docs/homologacao/etapa-4-relatorio.md).

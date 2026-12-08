@@ -1,13 +1,15 @@
-# Uso: docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+# Uso: docker compose -f compose.yaml -f compose.prod.yaml up -d
 # Mesmo projeto/volume do compose base; API acessível apenas pelo proxy HTTPS do host.
 services:
   api:
-    build: .
+    image: "${IM_GESTAO_IMAGE:?Defina IM_GESTAO_IMAGE com uma tag versionada do GHCR}"
     restart: unless-stopped
+    mem_limit: "${API_MEMORY_LIMIT:-512m}"
     environment:
       DB_URL: "jdbc:postgresql://postgres:5432/${POSTGRES_DB:-im_gestao}"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "${SERVER_PORT:-8083}"
+      JAVA_TOOL_OPTIONS: "${JAVA_TOOL_OPTIONS:--Xmx256m}"
       POSTGRES_USER: "${POSTGRES_USER:?Defina POSTGRES_USER}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}"
       N8N_API_TOKEN: "${N8N_API_TOKEN:?Defina N8N_API_TOKEN}"
@@ -23,3 +25,4 @@ services:
         condition: service_healthy
   postgres:
     restart: unless-stopped
+    mem_limit: "${POSTGRES_MEMORY_LIMIT:-256m}"
