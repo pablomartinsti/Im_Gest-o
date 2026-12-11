@@ -4,7 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -56,12 +56,12 @@ class ApiExceptionHandlerTests {
         mvc.perform(delete(CONTATOS))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")))
-                .andExpect(header().string(HttpHeaders.ALLOW, containsString("POST")));
+                .andExpect(header().string(HttpHeaders.ALLOW, not(containsString("POST"))));
     }
 
     @Test
     void devePreservarStatusDeTipoDeMidiaNaoSuportado() throws Exception {
-        mvc.perform(post(CONTATOS).contentType(MediaType.TEXT_PLAIN).content("formato inválido"))
+        mvc.perform(put(CONTATOS + "/00000000-0000-4000-8000-000000000001").contentType(MediaType.TEXT_PLAIN).content("formato inválido"))
                 .andExpect(status().isUnsupportedMediaType());
     }
 

@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.data.jpa.domain.Specification;
 
 import br.com.igrejabatistaimagem.consolidacao.dto.request.ContatoRequest;
 import br.com.igrejabatistaimagem.consolidacao.dto.response.ContatoResponse;
@@ -44,20 +45,28 @@ public class ContatoService {
     private final JdbcClient jdbc;
     private final JsonMapper jsonMapper;
 
-    @Transactional
-    public ContatoResponse cadastrar(ContatoRequest dados) {
-        var contato = new Contato(
-                dados.nome().strip(),
-                normalizadorTelefone.normalizar(dados.telefone()),
-                dados.idade(),
-                normalizarBairro(dados.bairro()),
-                Boolean.TRUE.equals(dados.autorizacaoContato()),
-                br.com.igrejabatistaimagem.consolidacao.enums.OrigemCadastroContato.MANUAL);
-        return salvar(contato);
-    }
-
-    public Page<ContatoResponse> listar(Pageable pagina) {
-        return contatoRepository.findAll(pagina).map(contatoMapper::paraResposta);
+    public Page<ContatoResponse> listar(String nome, String telefone, Pageable pagina) {
+        final String nomeFiltro = StringUtils.hasText(nome) ? nome.strip() : null;
+        final String telefoneFiltro;
+        if (StringUtils.hasText(telefone)) {
+            telefoneFiltro = telefone.replaceAll("\\D", "");
+            if (telefoneFiltro.isEmpty()) throw new br.com.igrejabatistaimagem.consolidacao.exception.TelefoneInvalidoException();
+        } else {
+            telefoneFiltro = null;
+        }
+        Specification<Contato> filtros = (root, query, builder) -> {
+            java.util.ArrayList<jakarta.persistence.criteria.Predicate> predicados = new java.util.ArrayList<>();
+            if (StringUtils.hasText(nomeFiltro)) {
+                predicados.add(builder.like(builder.lower(root.get("nome")),
+                        "%" + nomeFiltro.toLowerCase(java.util.Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%", '!'));
+            }
+            if (StringUtils.hasText(telefoneFiltro)) {
+                predicados.add(builder.like(root.get("telefone"), "%" + telefoneFiltro + "%"));
+            }
+            return predicados.isEmpty() ? builder.conjunction()
+                    : builder.and(predicados.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        return contatoRepository.findAll(filtros, pagina).map(contatoMapper::paraResposta);
     }
 
     public ContatoResponse buscarPorId(UUID id) {
@@ -74,23 +83,19 @@ public class ContatoService {
     public java.util.List<TentativaPrimeiroDisparoResponse> listarTentativasPrimeiroDisparo(UUID contatoId) {
         obterPorId(contatoId);
         var historico = tentativas.findAllByContatoIdOrderByIniciadoEmAsc(contatoId);
-        var ultimaTentativa = historico.isEmpty() ? null : historico.getLast();
         return historico.stream()
-                .map(tentativa -> paraRespostaTentativa(tentativa, tentativa == ultimaTentativa))
+                .map(this::paraRespostaTentativa)
                 .toList();
     }
 
     private TentativaPrimeiroDisparoResponse paraRespostaTentativa(
-            TentativaPrimeiroDisparo tentativa, boolean ultimaTentativa) {
-        boolean houveFalha = tentativa.getStatus() == StatusPrimeiroEnvio.FALHA;
-        boolean permiteNovoDisparo = houveFalha && ultimaTentativa
-                && atendimentoService.paraRespostaHistorico(tentativa.getAtendimento()).permiteNovoDisparo();
+            TentativaPrimeiroDisparo tentativa) {
+        boolean houveFalha = tentativa.getFalhouEm() != null;
         return new TentativaPrimeiroDisparoResponse(
                 tentativa.getId(), tentativa.getAtendimento().getId(), tentativa.getStatus(),
                 houveFalha ? ClassificadorFalhasWhatsapp.descricaoSimplificada(tentativa.getCodigoFalha())
                         : null,
                 houveFalha ? ClassificadorFalhasWhatsapp.orientacao(tentativa.getCodigoFalha()) : null,
-                permiteNovoDisparo,
                 tentativa.getIniciadoEm(), tentativa.getConcluidoEm(), tentativa.getFalhouEm());
     }
 
@@ -107,20 +112,16 @@ public class ContatoService {
 
     @Transactional
     public ContatoResponse atualizar(UUID id, ContatoRequest dados, UUID responsavelId) {
-        var contato = obterPorId(id);
+        var contato = contatoRepository.buscarPorIdParaAtualizar(id).orElseThrow(ContatoNaoEncontradoException::new);
         var telefone = normalizadorTelefone.normalizar(dados.telefone());
         if (responsavelId != null) {
             var anterior = new java.util.LinkedHashMap<String, Object>();
             anterior.put("nome", contato.getNome());
             anterior.put("telefone", contato.getTelefone());
-            anterior.put("idade", contato.getIdade());
-            anterior.put("bairro", contato.getBairro());
             anterior.put("autorizacaoContato", contato.isAutorizacaoContato());
             var novos = new java.util.LinkedHashMap<String, Object>();
             novos.put("nome", dados.nome().strip());
             novos.put("telefone", telefone);
-            novos.put("idade", dados.idade());
-            novos.put("bairro", normalizarBairro(dados.bairro()));
             novos.put("autorizacaoContato", dados.autorizacaoContato() == null
                     ? contato.isAutorizacaoContato() : dados.autorizacaoContato());
             jdbc.sql("""
@@ -136,8 +137,6 @@ public class ContatoService {
 
         contato.setNome(dados.nome().strip());
         contato.setTelefone(telefone);
-        contato.setIdade(dados.idade());
-        contato.setBairro(normalizarBairro(dados.bairro()));
         if (dados.autorizacaoContato() != null) {
             contato.alterarAutorizacaoContato(dados.autorizacaoContato());
         }
@@ -160,7 +159,4 @@ public class ContatoService {
         }
     }
 
-    private static String normalizarBairro(String bairro) {
-        return StringUtils.hasText(bairro) ? bairro.strip() : null;
-    }
 }

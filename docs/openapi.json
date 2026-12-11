@@ -3,7 +3,7 @@
   "info": {
     "title": "IM Gestão",
     "version": "0.1.0-SNAPSHOT",
-    "description": "Contrato estático da API REST /api/v1 do IM Gestão. Os exemplos são fictícios. As operações públicas são POST /api/v1/auth/login, POST /api/v1/formularios e GET /api/v1/formularios/origens. As rotas de gestão usam JWT Bearer e respeitam o perfil. As rotas do n8n usam exclusivamente X-Integracao-Token e registram reservas/resultados/callbacks; não enviam mensagens ao provedor."
+    "description": "IM Gestão V1. JWT/perfis e ADMIN único preservados. Consolidação por formulários online ou importação complementar; atendimento pelo WhatsApp Web e primeiro disparo pela integração n8n existente. Os dados de exemplos são fictícios."
   },
   "servers": [
     {
@@ -776,7 +776,7 @@
             }
           }
         },
-        "description": "Recebe uma submissão informada de acompanhamento pelo WhatsApp, valida telefone e origem ativa, preserva os dados originais e vincula pelo telefone normalizado. O envio do formulário representa a autorização obtida na coleta e a API registra internamente autorizacaoContato=true, sem campo adicional. Contatos novos vinculados podem entrar na fila automática se não houver pendências; cadastros manuais e registros antigos não são autorizados retroativamente. Uma submissão de contato existente é recorrente, associa-se ao atendimento ativo ou abre um atendimento quando não há um ativo, sem reiniciar o controle do primeiro disparo. Não envia WhatsApp diretamente. A resposta mantém o protocolo de submissão; decisão, origem, recorrência e atendimento são consultados pela rota protegida do formulário. O Location aponta para consulta protegida.\n\nAcesso: Público. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
+        "description": "Formulário próprio principal. Mantém nome, telefone, origemId e tipoDecisao (CONVERSAO ou RECONCILIACAO), sem novos campos. Origem ativa obrigatória. Preserva o contrato existente de autorização obtida na coleta. Retorna somente id público; consulta detalhada exige JWT.",
         "tags": [
           "Consolidação"
         ],
@@ -1058,7 +1058,7 @@
             }
           }
         },
-        "description": "Cria opção ativa em uma categoria fixa. Nome é aparado; ordem interna recebe maior ordem + 1. Duplicidade de nome normalizado dentro do mesmo tipo gera conflito, inclusive se inativa. A API não possui edição de nome/tipo nem exclusão física.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "description": "ADMIN ou SECRETARIA. Cria origem com tipo do enum fixo. O tipo não poderá ser alterado posteriormente.",
         "tags": [
           "Consolidação"
         ],
@@ -1136,220 +1136,6 @@
           "Consolidação"
         ],
         "operationId": "v1_03_get"
-      }
-    },
-    "/api/v1/formularios/sem-origem": {
-      "get": {
-        "summary": "Listar formulários legados sem origem",
-        "responses": {
-          "200": {
-            "description": "Sucesso",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginaFormulario"
-                },
-                "example": {
-                  "content": [
-                    {
-                      "id": "00000000-0000-4000-8000-000000000001",
-                      "dadosOriginais": {
-                        "Nome": "Pessoa Teste",
-                        "Telefone": "+5511961234567"
-                      },
-                      "statusTriagem": "VINCULADO",
-                      "contatoId": "00000000-0000-4000-8000-000000000003",
-                      "importadoEm": "2026-12-04T14:00:00Z",
-                      "origemId": null
-                    }
-                  ],
-                  "page": {
-                    "size": 10,
-                    "number": 0,
-                    "totalElements": 1,
-                    "totalPages": 1
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Dados ou parâmetros inválidos.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente/inválido/expirado."
-          },
-          "403": {
-            "description": "Perfil sem permissão."
-          }
-        },
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 0
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 10
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "description": "Ordenação por propriedade e direção (asc/desc). Repita o parâmetro para informar mais de uma propriedade.",
-            "style": "form",
-            "explode": true,
-            "example": [
-              "id,asc"
-            ]
-          }
-        ],
-        "description": "Lista apenas registros antigos com origemId nulo. Ordem padrão id ASC. Em banco que já não aceita NULL, a resposta será uma página vazia.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
-        "tags": [
-          "Consolidação"
-        ],
-        "operationId": "v1_04_get"
-      }
-    },
-    "/api/v1/formularios/{id}/origem": {
-      "patch": {
-        "summary": "Corrigir origem legada",
-        "responses": {
-          "200": {
-            "description": "Sucesso",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Formulario"
-                },
-                "example": {
-                  "id": "00000000-0000-4000-8000-000000000001",
-                  "dadosOriginais": {
-                    "Origem": "IM Resgate",
-                    "Tipo de origem": "EVENTO",
-                    "Nome": "Pessoa Teste",
-                    "Telefone": "+5511961234567",
-                    "Conversão ou Reconciliação": "Conversão"
-                  },
-                  "statusTriagem": "VINCULADO",
-                  "contatoId": "00000000-0000-4000-8000-000000000003",
-                  "importadoEm": "2026-12-04T14:00:00Z",
-                  "origemId": "00000000-0000-4000-8000-000000000002"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Origem inválida/inativa ou UUID inválido.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente/inválido/expirado."
-          },
-          "403": {
-            "description": "Perfil sem permissão."
-          },
-          "404": {
-            "description": "Formulário não encontrado.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Origem já atribuída.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "origemId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": [
-                  "origemId"
-                ]
-              },
-              "example": {
-                "origemId": "00000000-0000-4000-8000-000000000002"
-              }
-            }
-          }
-        },
-        "description": "Atribui uma origem ativa a formulário que ainda não tem origem. Não permite trocar uma origem existente nem reescrever os dadosOriginais. Útil apenas para legado.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper.",
-        "tags": [
-          "Consolidação"
-        ],
-        "operationId": "v1_05_patch"
       }
     },
     "/api/v1/formularios/{id}/corrigir": {
@@ -1461,13 +1247,21 @@
                   "$ref": "#/components/schemas/ImportacaoFormulario"
                 },
                 "example": {
-                  "recebidos": 4,
-                  "importados": 3,
-                  "jaImportados": 1,
+                  "encontrados": 3,
+                  "importados": 1,
+                  "duplicados": 1,
+                  "pendentes": 0,
+                  "rejeitados": 1,
                   "resultados": {
-                    "VINCULADO": 2,
-                    "NUMERO_INCORRETO": 1
-                  }
+                    "VINCULADO": 1
+                  },
+                  "erros": [
+                    {
+                      "linha": 4,
+                      "codigo": "ORIGEM_INVALIDA",
+                      "motivo": "Informe uma origem CULTO ativa e existente."
+                    }
+                  ]
                 }
               }
             }
@@ -1512,10 +1306,6 @@
                   "arquivo": {
                     "type": "string",
                     "format": "binary"
-                  },
-                  "origemId": {
-                    "type": "string",
-                    "format": "uuid"
                   }
                 },
                 "required": [
@@ -1525,7 +1315,7 @@
             }
           }
         },
-        "description": "Importa a primeira aba de um arquivo .xlsx sem macros, até 10 MB e 10.000 linhas de dados (requisição até 12 MB). Cabeçalhos Nome e Telefone obrigatórios; aliases reconhecidos pelo ImportadorExcel. Origem e Tipo de origem resolvem uma origem ativa por nome e categoria; Qual culto é alternativa para CULTO. Se não houver nome da origem na linha, usa origemId opcional enviado no multipart. Origem desconhecida ou ambígua aborta a importação antes da persistência; origemId não sobrescreve uma origem informada na linha. Deduplica por identificador da resposta ou hash dos dados e ocorrência da linha. Linhas inválidas de nome/telefone podem ser registradas com status de triagem, sem contato. resultados conta somente linhas novas, não duplicatas. Idade e bairro podem vir da planilha.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → FormularioService → FormularioRepository / ContatoRepository / AtendimentoRepository; FormularioMapper. ImportadorExcel.",
+        "description": "Excel complementar, primeira aba .xlsx, até 10 MB e 10.000 linhas. Lê exclusivamente Submission Date, Qual Culto?, Nome e Sobrenome, Telefone (Whats), É Novo Convertido ou Renconciliação? e Submission ID. Demais colunas são ignoradas e não armazenadas. ID é texto/decimal XML sem conversão por double. Data original é preservada. Origem CULTO obrigatória, ativa, por nome normalizado; erro por linha sem criação automática nem gravação sem origem. Não recebe origemId padrão. Sem coluna de autorização, a importação não concede consentimento nem libera disparos históricos. Pendências válidas são gravadas para correção/reprocessamento. TipoDecisao aceita somente CONVERSAO e RECONCILIACAO.",
         "tags": [
           "Consolidação"
         ],
@@ -1731,7 +1521,7 @@
             }
           }
         },
-        "description": "Desativa sem apagar vínculos antigos; deixa de aparecer na lista pública e não pode ser usada em novas submissões. Envie true para reativar.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: FormularioController → OrigemFormularioService → OrigemFormularioRepository.",
+        "description": "Somente ADMIN. Ativação/desativação auditada; mantém UUID, tipo e vínculos. SECRETARIA recebe 403. Não há exclusão física.",
         "tags": [
           "Consolidação"
         ],
@@ -1755,8 +1545,6 @@
                       "id": "00000000-0000-4000-8000-000000000003",
                       "nome": "Pessoa Teste",
                       "telefone": "+5511961234567",
-                      "idade": null,
-                      "bairro": null,
                       "autorizacaoContato": false,
                       "origemCadastro": "MANUAL",
                       "criadoEm": "2026-12-04T14:00:00Z",
@@ -1829,6 +1617,24 @@
               "nome,asc",
               "id,asc"
             ]
+          },
+          {
+            "name": "nome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trecho literal do nome, sem diferenciar maiúsculas/minúsculas."
+          },
+          {
+            "name": "telefone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trecho dos dígitos do telefone; a formatação é removida. Pode ser combinado com nome."
           }
         ],
         "description": "Lista pessoas cadastradas, ordenadas por nome ASC e id ASC por padrão. Não existe busca por nome nesse endpoint.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
@@ -1836,127 +1642,6 @@
           "Consolidação"
         ],
         "operationId": "v1_15_get"
-      },
-      "post": {
-        "summary": "Cadastrar contato manualmente",
-        "responses": {
-          "201": {
-            "description": "Criado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Contato"
-                },
-                "example": {
-                  "id": "00000000-0000-4000-8000-000000000003",
-                  "nome": "Pessoa Teste",
-                  "telefone": "+5511961234567",
-                  "idade": null,
-                  "bairro": null,
-                  "autorizacaoContato": false,
-                  "origemCadastro": "MANUAL",
-                  "criadoEm": "2026-12-04T14:00:00Z",
-                  "atualizadoEm": "2026-12-04T14:00:00Z"
-                }
-              }
-            },
-            "headers": {
-              "Location": {
-                "description": "Caminho relativo do recurso criado.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Dados/telefone inválidos.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente/inválido/expirado."
-          },
-          "403": {
-            "description": "Perfil sem permissão."
-          },
-          "409": {
-            "description": "Telefone já em uso.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "nome": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "telefone": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "idade": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 32767,
-                    "nullable": true
-                  },
-                  "bairro": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "autorizacaoContato": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Não autoriza disparo automático para contato cadastrado manualmente."
-                  }
-                },
-                "required": [
-                  "nome",
-                  "telefone"
-                ]
-              },
-              "example": {
-                "nome": "Pessoa Teste",
-                "telefone": "+5511961234567",
-                "idade": null,
-                "bairro": null,
-                "autorizacaoContato": false
-              }
-            }
-          }
-        },
-        "description": "Cria contato único pelo telefone normalizado. Esta rota não cria formulário nem atendimento; para fluxo de consolidação use POST /formularios. Idade e bairro são opcionais. Contatos manuais nunca recebem primeiro disparo automático, mesmo com autorização informada.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
-        "tags": [
-          "Consolidação"
-        ],
-        "operationId": "v1_16_post"
       }
     },
     "/api/v1/contatos/{id}": {
@@ -1974,8 +1659,6 @@
                   "id": "00000000-0000-4000-8000-000000000003",
                   "nome": "Pessoa Teste",
                   "telefone": "+5511961234567",
-                  "idade": null,
-                  "bairro": null,
                   "criadoEm": "2026-12-04T14:00:00Z",
                   "atualizadoEm": "2026-12-04T14:00:00Z"
                 }
@@ -2040,8 +1723,6 @@
                   "id": "00000000-0000-4000-8000-000000000003",
                   "nome": "Pessoa Teste",
                   "telefone": "+5511961234567",
-                  "idade": 25,
-                  "bairro": "Centro",
                   "criadoEm": "2026-12-04T14:00:00Z",
                   "atualizadoEm": "2026-12-04T14:00:00Z"
                 }
@@ -2121,16 +1802,6 @@
                     "type": "string",
                     "minLength": 1
                   },
-                  "idade": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 32767,
-                    "nullable": true
-                  },
-                  "bairro": {
-                    "type": "string",
-                    "nullable": true
-                  },
                   "autorizacaoContato": {
                     "type": "boolean",
                     "nullable": true,
@@ -2145,14 +1816,12 @@
               "example": {
                 "nome": "Pessoa Teste",
                 "telefone": "+5511961234567",
-                "idade": 25,
-                "bairro": "Centro",
                 "autorizacaoContato": true
               }
             }
           }
         },
-        "description": "Atualiza dados do contato, preservando autorização quando omitida; registra responsável, data e valores anteriores/novos. Omitir idade ou bairro limpa o campo correspondente. Não altera dados históricos dos formulários.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: ContatoController → ContatoService → NormalizadorTelefone / ContatoRepository; ContatoMapper.",
+        "description": "ADMIN/SECRETARIA. Atualiza nome/telefone e autorização opcional com auditoria. Omissão da autorização preserva o valor anterior. Não cria contato nem remove bloqueio de primeiro disparo.",
         "tags": [
           "Consolidação"
         ],
@@ -2219,7 +1888,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Histórico de tentativas com status, motivo e orientação em português. Permite novo disparo indica a elegibilidade efetiva do atendimento e só pode ser verdadeiro para a tentativa mais recente.",
+            "description": "Histórico preservado com status, datas, falha simplificada e orientação. Não permite solicitar reenvio.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2262,8 +1931,6 @@
                   "id": "00000000-0000-4000-8000-000000000003",
                   "nome": "Pessoa Teste",
                   "telefone": "+5511961234567",
-                  "idade": null,
-                  "bairro": null,
                   "criadoEm": "2026-12-04T14:00:00Z",
                   "atualizadoEm": "2026-12-04T14:00:00Z"
                 }
@@ -2431,9 +2098,90 @@
                 "ENCERRADO"
               ]
             }
+          },
+          {
+            "name": "nome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nome parcial, ignorando caixa."
+          },
+          {
+            "name": "telefone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trecho literal dos dígitos."
+          },
+          {
+            "name": "statusPrimeiroEnvio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDENTE",
+                "EM_ENVIO",
+                "ACEITO",
+                "ENVIADO",
+                "ENTREGUE",
+                "LIDO",
+                "FALHA"
+              ]
+            },
+            "description": "Status atual do primeiro envio."
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            },
+            "description": "Tipo de origem de formulário vinculado à sessão."
+          },
+          {
+            "name": "origemId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Origem de formulário vinculado à própria sessão."
+          },
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inicial inclusiva da criação do atendimento, em Brasília."
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data final inclusiva da criação do atendimento, em Brasília."
           }
         ],
-        "description": "Lista atendimentos paginados com filtro opcional de status do atendimento (não statusPrimeiroEnvio). Ordenação padrão criadoEm DESC e id DESC.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: AtendimentoController → AtendimentoService → AtendimentoRepository / Atendimento; AtendimentoMapper.",
+        "description": "Filtros combináveis, paginação/ordenação preservadas. Período filtra criadoEm. Origem/tipo usam EXISTS sobre formulários da própria sessão, sem duplicar atendimentos.",
         "tags": [
           "Consolidação"
         ],
@@ -2614,38 +2362,56 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "AGUARDANDO_CONTATO",
-                      "AGUARDANDO_ENTREGA",
-                      "AGUARDANDO_RESPOSTA",
-                      "EM_ATENDIMENTO",
-                      "CONCLUIDO",
-                      "ENCERRADO"
-                    ],
-                    "description": "Use EM_ATENDIMENTO, CONCLUIDO ou ENCERRADO nas mudanças manuais. Os estados AGUARDANDO_* só são aceitos quando a solicitação mantém o estado atual."
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "CONCLUIDO"
+                        ]
+                      },
+                      "motivo": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ]
                   },
-                  "motivo": {
-                    "type": "string",
-                    "maxLength": 500,
-                    "nullable": true
+                  {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ENCERRADO"
+                        ]
+                      },
+                      "motivo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500,
+                        "pattern": "[\\s\\S]*\\S[\\s\\S]*"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "motivo"
+                    ]
                   }
-                },
-                "required": [
-                  "status"
                 ]
               },
               "example": {
-                "status": "CONCLUIDO",
-                "motivo": "Primeiro contato concluído"
+                "status": "ENCERRADO",
+                "motivo": "A pessoa pediu para encerrar."
               }
             }
           }
         },
-        "description": "Permite mudança manual para EM_ATENDIMENTO, CONCLUIDO ou ENCERRADO a partir de atendimento não finalizado. Estados AGUARDANDO_* são automáticos, não podem ser escolhidos como nova transição. Repetir o status atual é idempotente (não altera motivo). Finalizados não reabrem. Motivo opcional, até 500 caracteres, só na finalização; encerradoEm é preenchido nos dois estados terminais.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: AtendimentoController → AtendimentoService → AtendimentoRepository / Atendimento; AtendimentoMapper.",
+        "description": "Aceita exclusivamente CONCLUIDO (somente a partir de EM_ATENDIMENTO, motivo opcional) e ENCERRADO (qualquer estado ativo, motivo obrigatório). Registra responsável/data/hora e bloqueia novos disparos. Finalizados não podem ser reabertos nem finalizados novamente.",
         "tags": [
           "Consolidação"
         ],
@@ -2688,183 +2454,48 @@
           },
           "409": {
             "description": "Contato inutilizável, atendimento finalizado ou disparo em processamento."
-          }
-        },
-        "description": "Registra responsável e horário; não simula eventos da Meta nem altera o histórico de falhas. Uma solicitação em processamento impede concorrência.",
-        "tags": [
-          "Consolidação"
-        ],
-        "operationId": "iniciarAtendimentoManualmente"
-      }
-    },
-    "/api/v1/atendimentos/{id}/primeiro-disparo/nova-tentativa": {
-      "post": {
-        "summary": "Solicitar nova tentativa do primeiro disparo",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Nova tentativa solicitada; a elegibilidade é revalidada pelo backend.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Atendimento"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente/inválido/expirado."
-          },
-          "403": {
-            "description": "Somente ADMIN e SECRETARIA."
-          },
-          "404": {
-            "description": "Atendimento não encontrado."
-          },
-          "409": {
-            "description": "Falha não elegível, falta de autorização, triagem pendente, entrega/resposta anterior, acompanhamento manual ou tentativa em processamento."
-          }
-        },
-        "description": "Nova tentativa é parte do primeiro disparo do contato; preserva tentativas anteriores e não cria outro disparo inicial independente.",
-        "tags": [
-          "Consolidação"
-        ],
-        "operationId": "solicitarNovaTentativa"
-      }
-    },
-    "/api/v1/relatorios/resumo": {
-      "get": {
-        "summary": "Consultar indicadores",
-        "responses": {
-          "200": {
-            "description": "Resumo do período",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResumoRelatorio"
-                },
-                "example": {
-                  "inicio": "2026-12-01",
-                  "fim": "2026-12-04",
-                  "formularios": 2,
-                  "contatosUnicos": 1,
-                  "decisoes": [
-                    {
-                      "chave": "CONVERSAO",
-                      "total": 1
-                    }
-                  ],
-                  "origens": [
-                    {
-                      "id": "00000000-0000-4000-8000-000000000002",
-                      "nome": "IM Resgate",
-                      "tipo": "EVENTO",
-                      "total": 2
-                    }
-                  ],
-                  "atendimentosPorStatus": [
-                    {
-                      "chave": "EM_ATENDIMENTO",
-                      "total": 1
-                    }
-                  ],
-                  "primeiroEnvioPorStatus": [
-                    {
-                      "chave": "LIDO",
-                      "total": 1
-                    }
-                  ],
-                  "atendimentosComResposta": 1,
-                  "atendimentosComEnvio": 1,
-                  "atendimentosComEntrega": 1,
-                  "atendimentosComLeitura": 1,
-                  "contatosNovos": 1,
-                  "contatosRecorrentes": 0,
-                  "pendenciasTriagem": 0,
-                  "atendimentosIniciadosManualmente": 0,
-                  "falhasPrimeiroDisparo": 0,
-                  "novasTentativasPrimeiroDisparo": 0
-                }
-              }
-            }
           },
           "400": {
-            "description": "Período invertido, maior que 367 dias ou parâmetros inválidos.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente/inválido/expirado."
-          },
-          "403": {
-            "description": "Perfil sem permissão."
+            "description": "Body, confirmação ou motivo inválidos."
           }
         },
-        "parameters": [
-          {
-            "name": "inicio",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            },
-            "description": "Data inclusiva (YYYY-MM-DD), fuso America/Sao_Paulo."
-          },
-          {
-            "name": "fim",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            },
-            "description": "Data inclusiva (YYYY-MM-DD), fuso America/Sao_Paulo."
-          },
-          {
-            "name": "tipo",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "CULTO",
-                "GI",
-                "EVENTO",
-                "BALCAO_CONEXAO"
-              ]
-            }
-          },
-          {
-            "name": "origemId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "description": "Retorna indicadores agregados das submissões no recorte de importadoEm, no fuso America/Sao_Paulo. Datas inclusivas; fim padrão hoje, início padrão fim menos 29 dias. Máximo 367 dias inclusivos. Filtros tipo e origemId combinam por AND. formularios e origens.total contam submissões; contatosUnicos conta contatos distintos vinculados. decisoes conta formulários por decisão. Contatos novos/recorrentes são contagens distintas e exclusivas no período; pendências contam formulários sem vínculo. Atendimentos/status/marcos refletem o estado atual dos contatos desse recorte, não somente eventos ocorridos no período. O relatório também separa início manual, falhas e novas tentativas. Entrega comprova envio; leitura comprova ambos. Agrupamentos sem ocorrência são omitidos (arrays vazios quando sem dados); origem legada pode ter id/nome/tipo nulos.\n\nAcesso: ADMIN / SECRETARIA. Manutenção: RelatorioController → RelatorioService (JdbcClient, consultas SQL).",
+        "description": "ADMIN/SECRETARIA. Confirmação verdadeira, motivo e autorização de contato obrigatórios. Registra responsável e momento; muda para EM_ATENDIMENTO e bloqueia primeiro disparo. Concorre com a reserva pelo mesmo bloqueio contato→atendimento. Há 409 durante processamento ou resultado incerto não resolvido. Consultar dados/abrir WhatsApp não muda status. Repetir o mesmo início já registrado preserva a ação original.",
         "tags": [
           "Consolidação"
         ],
-        "operationId": "v1_27_get"
+        "operationId": "iniciarAtendimentoManualmente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmado": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "pattern": "[\\s\\S]*\\S[\\s\\S]*"
+                  }
+                },
+                "required": [
+                  "confirmado",
+                  "motivo"
+                ]
+              },
+              "example": {
+                "confirmado": true,
+                "motivo": "Contato realizado manualmente pelo WhatsApp."
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/integracoes/n8n/primeiro-disparo/reservas": {
@@ -3342,6 +2973,354 @@
         ],
         "operationId": "v1_31_post"
       }
+    },
+    "/api/v1/formularios/origens/{id}/nome": {
+      "patch": {
+        "summary": "Alterar nome da origem — somente ADMIN",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrigemFormulario"
+                },
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "nome": "IM Resgate",
+                  "tipo": "EVENTO",
+                  "ativa": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          },
+          "404": {
+            "description": "Registro não encontrado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Tipo de conteúdo incompatível com o corpo esperado.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "[\\s\\S]*\\S[\\s\\S]*"
+                  }
+                },
+                "required": [
+                  "nome"
+                ]
+              },
+              "example": {
+                "nome": "Novo nome"
+              }
+            }
+          }
+        },
+        "description": "Mantém o tipo e o UUID e preserva vínculos históricos. Nome duplicado retorna 409; SECRETARIA e USUARIO recebem 403.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "v1_11_patch"
+      }
+    },
+    "/api/v1/relatorios/pessoas": {
+      "get": {
+        "summary": "Relatório de pessoas",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PessoasRelatorio"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Período invertido, maior que 367 dias ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inicial inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data final inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            }
+          },
+          {
+            "name": "origemId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Pessoas únicas por formulários do período, sem duplicar contatos. Novas/recorrentes são exclusivas pelo primeiro conhecimento global (menor data entre criação do contato e submissões conhecidas). Conversões/reconciliações contam pessoas distintas em cada decisão e podem se sobrepor. BALCAO_CONEXAO é apenas tipo de origem. Acesso ADMIN/SECRETARIA. Datas inclusivas em America/Sao_Paulo, padrão últimos 30 dias, limite 367 dias inclusivos.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "relatorioPessoas"
+      }
+    },
+    "/api/v1/relatorios/formularios": {
+      "get": {
+        "summary": "Relatório de formularios",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormulariosRelatorio"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Período invertido, maior que 367 dias ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inicial inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data final inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            }
+          },
+          {
+            "name": "origemId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Formulários por data original, com fallback de importadoEm para legados sem data conhecida. Classificação atual da triagem. Online, importados e legados são separados. Acesso ADMIN/SECRETARIA. Datas inclusivas em America/Sao_Paulo, padrão últimos 30 dias, limite 367 dias inclusivos.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "relatorioFormularios"
+      }
+    },
+    "/api/v1/relatorios/atendimentos": {
+      "get": {
+        "summary": "Relatório de atendimentos",
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtendimentosRelatorio"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Período invertido, maior que 367 dias ou parâmetros inválidos.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente/inválido/expirado."
+          },
+          "403": {
+            "description": "Perfil sem permissão."
+          }
+        },
+        "parameters": [
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data inicial inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data final inclusiva, em Brasília, conforme a data de referência do indicador."
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CULTO",
+                "GI",
+                "EVENTO",
+                "BALCAO_CONEXAO"
+              ]
+            }
+          },
+          {
+            "name": "origemId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "criadosNoPeriodo/porStatusAtual usam criadoEm da sessão. eventosNoPeriodo usa ocorridoEm dos eventos, falhouEm das tentativas e ocorridoEm das ações, inclusive para sessões criadas antes do período. Cada indicador conta atendimentos distintos. Origem/tipo são vinculados à sessão, nunca apenas ao contato. Eventos legados sem correlação segura não são atribuídos artificialmente. Acesso ADMIN/SECRETARIA. Datas inclusivas em America/Sao_Paulo, padrão últimos 30 dias, limite 367 dias inclusivos.",
+        "tags": [
+          "Consolidação"
+        ],
+        "operationId": "relatorioAtendimentos"
+      }
     }
   },
   "components": {
@@ -3414,10 +3393,6 @@
       },
       "ContagemRelatorio": {
         "type": "object",
-        "required": [
-          "chave",
-          "total"
-        ],
         "properties": {
           "chave": {
             "type": "string"
@@ -3428,28 +3403,20 @@
             "minimum": 0
           }
         },
-        "example": {
-          "chave": "CONVERSAO",
-          "total": 1
-        }
+        "required": [
+          "chave",
+          "total"
+        ]
       },
       "ContagemOrigem": {
         "type": "object",
-        "required": [
-          "id",
-          "nome",
-          "tipo",
-          "total"
-        ],
         "properties": {
           "id": {
             "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "format": "uuid"
           },
           "nome": {
-            "type": "string",
-            "nullable": true
+            "type": "string"
           },
           "tipo": {
             "type": "string",
@@ -3457,10 +3424,8 @@
               "CULTO",
               "GI",
               "EVENTO",
-              "BALCAO_CONEXAO",
-              null
-            ],
-            "nullable": true
+              "BALCAO_CONEXAO"
+            ]
           },
           "total": {
             "type": "integer",
@@ -3468,186 +3433,12 @@
             "minimum": 0
           }
         },
-        "example": {
-          "id": "00000000-0000-4000-8000-000000000002",
-          "nome": "IM Resgate",
-          "tipo": "EVENTO",
-          "total": 2
-        }
-      },
-      "ResumoRelatorio": {
-        "type": "object",
         "required": [
-          "inicio",
-          "fim",
-          "formularios",
-          "contatosUnicos",
-          "decisoes",
-          "origens",
-          "atendimentosPorStatus",
-          "primeiroEnvioPorStatus",
-          "atendimentosComResposta",
-          "atendimentosComEnvio",
-          "atendimentosComEntrega",
-          "atendimentosComLeitura",
-          "contatosNovos",
-          "contatosRecorrentes",
-          "pendenciasTriagem",
-          "atendimentosIniciadosManualmente",
-          "falhasPrimeiroDisparo",
-          "novasTentativasPrimeiroDisparo"
-        ],
-        "properties": {
-          "inicio": {
-            "type": "string",
-            "format": "date",
-            "description": "Primeiro dia inclusivo."
-          },
-          "fim": {
-            "type": "string",
-            "format": "date",
-            "description": "Último dia inclusivo."
-          },
-          "formularios": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Total de submissões."
-          },
-          "contatosUnicos": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Pessoas vinculadas distintas."
-          },
-          "decisoes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContagemRelatorio"
-            },
-            "description": "Array de chave/total de decisões por formulário recebido."
-          },
-          "origens": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContagemOrigem"
-            },
-            "description": "Array id/nome/tipo/total de submissões por origem."
-          },
-          "atendimentosPorStatus": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContagemRelatorio"
-            },
-            "description": "Array chave/total de estados atuais de consolidação."
-          },
-          "primeiroEnvioPorStatus": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContagemRelatorio"
-            },
-            "description": "Array chave/total de estados atuais do primeiro envio."
-          },
-          "atendimentosComResposta": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Atendimentos com primeiraRespostaEm."
-          },
-          "atendimentosComEnvio": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Atendimentos com envio, entrega ou leitura registrada."
-          },
-          "atendimentosComEntrega": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Atendimentos com entrega ou leitura registrada."
-          },
-          "atendimentosComLeitura": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Atendimentos com leitura registrada."
-          },
-          "contatosNovos": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Contatos distintos sem submissão recorrente no período."
-          },
-          "contatosRecorrentes": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Contatos distintos com submissão recorrente no período; classificação exclusiva."
-          },
-          "pendenciasTriagem": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Formulários sem triagem concluída no período."
-          },
-          "atendimentosIniciadosManualmente": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "falhasPrimeiroDisparo": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "novasTentativasPrimeiroDisparo": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        },
-        "example": {
-          "inicio": "2026-12-01",
-          "fim": "2026-12-04",
-          "formularios": 2,
-          "contatosUnicos": 1,
-          "decisoes": [
-            {
-              "chave": "CONVERSAO",
-              "total": 1
-            }
-          ],
-          "origens": [
-            {
-              "id": "00000000-0000-4000-8000-000000000002",
-              "nome": "IM Resgate",
-              "tipo": "EVENTO",
-              "total": 2
-            }
-          ],
-          "atendimentosPorStatus": [
-            {
-              "chave": "EM_ATENDIMENTO",
-              "total": 1
-            }
-          ],
-          "primeiroEnvioPorStatus": [
-            {
-              "chave": "LIDO",
-              "total": 1
-            }
-          ],
-          "atendimentosComResposta": 1,
-          "atendimentosComEnvio": 1,
-          "atendimentosComEntrega": 1,
-          "atendimentosComLeitura": 1,
-          "contatosNovos": 1,
-          "contatosRecorrentes": 0,
-          "pendenciasTriagem": 0,
-          "atendimentosIniciadosManualmente": 0,
-          "falhasPrimeiroDisparo": 0,
-          "novasTentativasPrimeiroDisparo": 0
-        }
+          "id",
+          "nome",
+          "tipo",
+          "total"
+        ]
       },
       "OrigemFormulario": {
         "type": "object",
@@ -3809,9 +3600,21 @@
             "format": "uuid",
             "nullable": true
           },
-          "permiteNovoDisparo": {
-            "type": "boolean",
-            "description": "Elegibilidade atual, revalidada pelo backend ao solicitar."
+          "iniciadoManualmenteMotivo": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "finalizadoPor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "formularios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormularioAtendimento"
+            }
           }
         },
         "required": [
@@ -3834,8 +3637,7 @@
           "motivoFinalizacao",
           "iniciadoManualmente",
           "iniciadoManualmenteEm",
-          "iniciadoManualmentePor",
-          "permiteNovoDisparo"
+          "iniciadoManualmentePor"
         ],
         "example": {
           "id": "00000000-0000-4000-8000-000000000004",
@@ -3857,9 +3659,9 @@
           "motivoFinalizacao": null,
           "iniciadoManualmente": false,
           "iniciadoManualmenteEm": null,
-          "iniciadoManualmentePor": null,
-          "permiteNovoDisparo": false
-        }
+          "iniciadoManualmentePor": null
+        },
+        "description": "Estado atual, marcos e falha simplificada, responsável/motivo de início ou finalização e formulários/origens da própria sessão. O detalhe bruto do provedor permanece interno. Não há reenvio."
       },
       "TentativaPrimeiroDisparo": {
         "type": "object",
@@ -3869,7 +3671,6 @@
           "status",
           "descricaoFalhaSimplificada",
           "orientacaoFalha",
-          "permiteNovoDisparo",
           "iniciadoEm",
           "concluidoEm",
           "falhouEm"
@@ -3903,10 +3704,6 @@
             "nullable": true,
             "description": "Orientação em português para resolver a falha."
           },
-          "permiteNovoDisparo": {
-            "type": "boolean",
-            "description": "Elegibilidade efetiva do atendimento; só é verdadeira para a tentativa mais recente quando todas as regras de reenvio permitem a solicitação manual."
-          },
           "iniciadoEm": {
             "type": "string",
             "format": "date-time"
@@ -3921,7 +3718,8 @@
             "format": "date-time",
             "nullable": true
           }
-        }
+        },
+        "description": "Histórico preservado de disparos; falhas são apresentadas de forma simplificada. Não existe solicitação de nova tentativa."
       },
       "Contato": {
         "type": "object",
@@ -3938,18 +3736,6 @@
           "telefone": {
             "type": "string",
             "description": "Telefone normalizado E.164."
-          },
-          "idade": {
-            "type": "integer",
-            "nullable": true,
-            "minimum": 0,
-            "description": "Opcional, inteiro não negativo.",
-            "maximum": 32767
-          },
-          "bairro": {
-            "type": "string",
-            "nullable": true,
-            "description": "Opcional."
           },
           "autorizacaoContato": {
             "type": "boolean",
@@ -3979,8 +3765,6 @@
           "id",
           "nome",
           "telefone",
-          "idade",
-          "bairro",
           "autorizacaoContato",
           "origemCadastro",
           "criadoEm",
@@ -3990,13 +3774,12 @@
           "id": "00000000-0000-4000-8000-000000000003",
           "nome": "Pessoa Teste",
           "telefone": "+5511961234567",
-          "idade": null,
-          "bairro": null,
           "autorizacaoContato": false,
           "origemCadastro": "FORMULARIO",
           "criadoEm": "2026-12-04T14:00:00Z",
           "atualizadoEm": "2026-12-04T14:00:00Z"
-        }
+        },
+        "description": "Cadastro criado exclusivamente por formulário. Origem MANUAL/LEGADO pode existir no histórico; o POST de contatos foi removido."
       },
       "Formulario": {
         "type": "object",
@@ -4027,8 +3810,7 @@
               "TELEFONE_EM_USO",
               "DECISAO_AUSENTE",
               "DECISAO_INVALIDA"
-            ],
-            "description": "Resultado da vinculação."
+            ]
           },
           "contatoId": {
             "type": "string",
@@ -4071,6 +3853,13 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "dataOriginal": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "readOnly": true,
+            "description": "Data da submissão, preservada na importação. NULL para legados sem data original conhecida; importadoEm continua sendo a data de entrada na API."
           }
         },
         "required": [
@@ -4112,49 +3901,55 @@
       "ImportacaoFormulario": {
         "type": "object",
         "properties": {
-          "recebidos": {
+          "encontrados": {
             "type": "integer",
-            "format": "int32",
-            "minimum": 0,
-            "description": "Linhas de dados consideradas."
+            "format": "int64",
+            "minimum": 0
           },
           "importados": {
             "type": "integer",
-            "format": "int32",
-            "minimum": 0,
-            "description": "Novas linhas persistidas."
+            "format": "int64",
+            "minimum": 0
           },
-          "jaImportados": {
+          "duplicados": {
             "type": "integer",
-            "format": "int32",
-            "minimum": 0,
-            "description": "Linhas ignoradas por chave de importação repetida."
+            "format": "int64",
+            "minimum": 0
+          },
+          "pendentes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rejeitados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           },
           "resultados": {
             "type": "object",
             "additionalProperties": {
               "type": "integer",
-              "format": "int32",
               "minimum": 0
-            },
-            "description": "Mapa status de triagem → quantidade de novas linhas."
+            }
+          },
+          "erros": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErroLinhaImportacao"
+            }
           }
         },
         "required": [
-          "recebidos",
+          "encontrados",
           "importados",
-          "jaImportados",
-          "resultados"
+          "duplicados",
+          "pendentes",
+          "rejeitados",
+          "resultados",
+          "erros"
         ],
-        "example": {
-          "recebidos": 4,
-          "importados": 3,
-          "jaImportados": 1,
-          "resultados": {
-            "VINCULADO": 2,
-            "NUMERO_INCORRETO": 1
-          }
-        }
+        "description": "encontrados = importados + duplicados + rejeitados. importados inclui os pendentes gravados para correção. Erros identificam a linha, sem expor colunas ignoradas."
       },
       "Usuario": {
         "type": "object",
@@ -4398,8 +4193,6 @@
               "id": "00000000-0000-4000-8000-000000000003",
               "nome": "Pessoa Teste",
               "telefone": "+5511961234567",
-              "idade": null,
-              "bairro": null,
               "criadoEm": "2026-12-04T14:00:00Z",
               "atualizadoEm": "2026-12-04T14:00:00Z"
             }
@@ -4525,6 +4318,303 @@
             "origemId": "Informe a origem."
           }
         }
+      },
+      "FormularioAtendimento": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataOriginal": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "importadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tipoDecisao": {
+            "type": "string",
+            "enum": [
+              "CONVERSAO",
+              "RECONCILIACAO"
+            ],
+            "nullable": true
+          },
+          "statusTriagem": {
+            "type": "string",
+            "enum": [
+              "PENDENTE",
+              "VINCULADO",
+              "DADOS_INSUFICIENTES",
+              "NUMERO_INCORRETO",
+              "TELEFONE_EM_USO",
+              "DECISAO_AUSENTE",
+              "DECISAO_INVALIDA"
+            ]
+          },
+          "recorrente": {
+            "type": "boolean"
+          },
+          "origem": {
+            "$ref": "#/components/schemas/OrigemFormulario"
+          }
+        },
+        "required": [
+          "id",
+          "dataOriginal",
+          "importadoEm",
+          "tipoDecisao",
+          "statusTriagem",
+          "recorrente",
+          "origem"
+        ]
+      },
+      "ErroLinhaImportacao": {
+        "type": "object",
+        "properties": {
+          "linha": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "motivo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "linha",
+          "codigo",
+          "motivo"
+        ]
+      },
+      "PessoasRelatorio": {
+        "type": "object",
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date"
+          },
+          "pessoasUnicas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pessoasNovas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pessoasRecorrentes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conversoes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reconciliacoes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "porOrigem": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemOrigem"
+            }
+          },
+          "porTipo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            }
+          }
+        },
+        "required": [
+          "inicio",
+          "fim",
+          "pessoasUnicas",
+          "pessoasNovas",
+          "pessoasRecorrentes",
+          "conversoes",
+          "reconciliacoes",
+          "porOrigem",
+          "porTipo"
+        ]
+      },
+      "FormulariosRelatorio": {
+        "type": "object",
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date"
+          },
+          "recebidos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "online": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "importados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "legados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "vinculados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pendentes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "porStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            }
+          },
+          "porOrigem": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemOrigem"
+            }
+          },
+          "porTipo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            }
+          }
+        },
+        "required": [
+          "inicio",
+          "fim",
+          "recebidos",
+          "online",
+          "importados",
+          "legados",
+          "vinculados",
+          "pendentes",
+          "porStatus",
+          "porOrigem",
+          "porTipo"
+        ]
+      },
+      "EventosAtendimentoNoPeriodo": {
+        "type": "object",
+        "properties": {
+          "envios": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "entregas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "leituras": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "respostas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "falhas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "iniciosManuais": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conclusoes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "encerramentos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "envios",
+          "entregas",
+          "leituras",
+          "respostas",
+          "falhas",
+          "iniciosManuais",
+          "conclusoes",
+          "encerramentos"
+        ]
+      },
+      "AtendimentosRelatorio": {
+        "type": "object",
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date"
+          },
+          "criadosNoPeriodo": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "porStatusAtual": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContagemRelatorio"
+            }
+          },
+          "eventosNoPeriodo": {
+            "$ref": "#/components/schemas/EventosAtendimentoNoPeriodo"
+          }
+        },
+        "required": [
+          "inicio",
+          "fim",
+          "criadosNoPeriodo",
+          "porStatusAtual",
+          "eventosNoPeriodo"
+        ]
       }
     }
   }

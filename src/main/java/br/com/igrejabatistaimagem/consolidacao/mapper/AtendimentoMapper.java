@@ -1,6 +1,8 @@
 package br.com.igrejabatistaimagem.consolidacao.mapper;
 
 import org.springframework.stereotype.Component;
+import java.util.List;
+import br.com.igrejabatistaimagem.consolidacao.dto.response.FormularioAtendimentoResponse;
 
 import br.com.igrejabatistaimagem.consolidacao.dto.response.AtendimentoResponse;
 import br.com.igrejabatistaimagem.consolidacao.entity.Atendimento;
@@ -10,7 +12,8 @@ import br.com.igrejabatistaimagem.consolidacao.service.ClassificadorFalhasWhatsa
 @Component
 public class AtendimentoMapper {
 
-    public AtendimentoResponse paraResposta(Atendimento atendimento, boolean permiteNovoDisparo) {
+    public AtendimentoResponse paraResposta(Atendimento atendimento,
+            List<FormularioAtendimentoResponse> formularios) {
 
         var contato = atendimento.getContato();
         boolean falhou = atendimento.getStatusPrimeiroEnvio() == StatusPrimeiroEnvio.FALHA;
@@ -34,6 +37,7 @@ public class AtendimentoMapper {
                 atendimento.getPrimeiraRespostaEm(),
                 atendimento.getEncerradoEm(), atendimento.getMotivoFinalizacao(),
                 atendimento.isIniciadoManualmente(), atendimento.getIniciadoManualmenteEm(),
-                atendimento.getIniciadoManualmentePor(), permiteNovoDisparo);
+                atendimento.getIniciadoManualmentePor(), atendimento.getIniciadoManualmenteMotivo(),
+                atendimento.getFinalizadoPor(), formularios);
     }
 }

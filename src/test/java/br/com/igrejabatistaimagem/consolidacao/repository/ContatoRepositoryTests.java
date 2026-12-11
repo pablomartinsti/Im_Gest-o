@@ -32,7 +32,7 @@ class ContatoRepositoryTests {
     @Test
     void devePersistirERecuperarContatoPeloTelefone() {
         var telefone = "+5521981235674";
-        var salvo = contatos.saveAndFlush(new Contato("Contato de teste", telefone, null, null));
+        var salvo = contatos.saveAndFlush(new Contato("Contato de teste", telefone, false, OrigemCadastroContato.MANUAL));
         entityManager.clear();
 
         var encontrado = contatos.findByTelefone(telefone).orElseThrow();
@@ -47,8 +47,8 @@ class ContatoRepositoryTests {
     @Test
     void deveRejeitarDoisContatosComOMesmoNumeroNoBanco() {
         var telefone = "+5521981235675";
-        contatos.saveAndFlush(new Contato("Primeiro contato", telefone, null, null));
-        var segundoContato = new Contato("Segundo contato", telefone, null, null);
+        contatos.saveAndFlush(new Contato("Primeiro contato", telefone, false, OrigemCadastroContato.MANUAL));
+        var segundoContato = new Contato("Segundo contato", telefone, false, OrigemCadastroContato.MANUAL);
 
         assertThatThrownBy(() -> contatos.saveAndFlush(segundoContato))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -58,17 +58,15 @@ class ContatoRepositoryTests {
     void deveManterOContatoOriginalQuandoAInsercaoEncontrarTelefoneEmUso() {
         var telefone = "+5521981235676";
         var insercaoOriginal = contatos.inserirSeTelefoneDisponivel(
-                "Primeiro contato", telefone, null, null, false, "MANUAL");
+                "Primeiro contato", telefone, false, "MANUAL");
         var insercaoRepetida = contatos.inserirSeTelefoneDisponivel(
-                "Segundo contato", telefone, (short) 30, "Centro", true, "FORMULARIO");
+                "Segundo contato", telefone, true, "FORMULARIO");
 
         var encontrado = contatos.findByTelefone(telefone).orElseThrow();
 
         assertThat(insercaoOriginal).isEqualTo(1);
         assertThat(insercaoRepetida).isZero();
         assertThat(encontrado.getNome()).isEqualTo("Primeiro contato");
-        assertThat(encontrado.getIdade()).isNull();
-        assertThat(encontrado.getBairro()).isNull();
         assertThat(encontrado.isAutorizacaoContato()).isFalse();
         assertThat(encontrado.getOrigemCadastro()).isEqualTo(OrigemCadastroContato.MANUAL);
     }

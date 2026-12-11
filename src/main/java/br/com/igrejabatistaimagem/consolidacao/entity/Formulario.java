@@ -72,10 +72,13 @@ public class Formulario {
     @Column(name = "importado_em", nullable = false, updatable = false)
     private Instant importadoEm;
 
+    @Column(name = "data_original", updatable = false)
+    private Instant dataOriginal;
+
     @Column(name = "chave_importacao", columnDefinition = "text", updatable = false)
     private String chaveImportacao;
 
-    @Column(name = "origem_id")
+    @Column(name = "origem_id", nullable = false)
     private UUID origemId;
 
     public Formulario(String dadosOriginais, UUID origemId) {
@@ -99,11 +102,7 @@ public class Formulario {
         this.autorizacaoContato = autorizacaoContato;
         this.statusTriagem = StatusTriagem.PENDENTE;
         this.importadoEm = Instant.now();
-    }
-
-    public void atribuirOrigemLegada(UUID origemId) {
-        if (this.origemId != null) throw new IllegalStateException("Origem já atribuída.");
-        this.origemId = Objects.requireNonNull(origemId);
+        this.dataOriginal = this.importadoEm;
     }
 
     public void vincular(Contato contato, Atendimento atendimento, boolean recorrente) {

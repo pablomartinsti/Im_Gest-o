@@ -1,243 +1,127 @@
 package br.com.igrejabatistaimagem.consolidacao.controller;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import java.net.URI;
+import java.util.List;
 import java.util.UUID;
-
 import javax.sql.DataSource;
-
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-
 import br.com.igrejabatistaimagem.config.PostgreSqlTesteConfig;
-import br.com.igrejabatistaimagem.consolidacao.repository.ContatoRepository;
 
 @SpringBootTest(properties={"seguranca.admin.email=admin.fixture@example.test", "seguranca.admin.senha=Senha-Fixture-123!", "integracoes.whatsapp.phone-number-id="})
 @AutoConfigureMockMvc(addFilters = false)
 @Import(PostgreSqlTesteConfig.class)
 class ContatoControllerTests {
-
-    private static final String CONTATOS = "/api/v1/contatos";
-    private static final String BUSCA_POR_TELEFONE = CONTATOS + "/por-telefone";
-
-    @Autowired
-    private MockMvc mvc;
-
-    @Autowired
-    private ContatoRepository contatos;
-
-    @Autowired
-    private DataSource fonteDeDados;
-
-    @Autowired
-    private PostgreSQLContainer postgres;
-
-    private UUID responsavelId;
+    private static final String BASE = "/api/v1/contatos";
+    @Autowired private MockMvc mvc;
+    @Autowired private DataSource fonteDeDados;
+    @Autowired private PostgreSQLContainer postgres;
+    @Autowired private JdbcClient jdbc;
+    private UUID origem;
+    private UUID admin;
 
     @BeforeEach
     void prepararBancoDeTeste() throws Exception {
-        try (var conexao = fonteDeDados.getConnection(); var comando = conexao.createStatement()) {
-            assertThat(conexao.getMetaData().getURL()).isEqualTo(postgres.getJdbcUrl());
-            comando.executeUpdate("DELETE FROM historico_correcao_contato");
-            comando.executeUpdate("DELETE FROM historico_correcao_formulario");
-            comando.executeUpdate("DELETE FROM tentativas_primeiro_disparo");
-            comando.executeUpdate("DELETE FROM formularios");
-            comando.executeUpdate("DELETE FROM atendimentos");
-            comando.executeUpdate("DELETE FROM contatos");
-            try (var admins = comando.executeQuery("SELECT id FROM usuarios WHERE perfil = 'ADMIN' ORDER BY criado_em LIMIT 1")) {
-                assertThat(admins.next()).isTrue();
-                responsavelId = admins.getObject(1, UUID.class);
-            }
+        try (var c = fonteDeDados.getConnection(); var statement = c.createStatement()) {
+            assertThat(c.getMetaData().getURL()).isEqualTo(postgres.getJdbcUrl());
+            for (String table : List.of("eventos_whatsapp", "historico_correcao_formulario",
+                    "historico_correcao_contato", "tentativas_primeiro_disparo", "formularios", "atendimentos",
+                    "contatos")) statement.executeUpdate("DELETE FROM " + table);
         }
+        origem = jdbc.sql("SELECT id FROM origens_formulario WHERE ativa AND tipo='CULTO' ORDER BY ordem LIMIT 1").query(UUID.class).single();
+        admin = jdbc.sql("SELECT id FROM usuarios WHERE perfil='ADMIN'").query(UUID.class).single();
     }
 
     @Test
-    void deveCadastrarComDadosOpcionaisAusentesEConsultarPorIdEPeloTelefone() throws Exception {
-        var resultado = enviarCadastro("  Ana Teste  ", "(11) 96123-4567")
-            .andExpect(status().isCreated())
-            .andExpect(header().exists(HttpHeaders.LOCATION))
-            .andExpect(jsonPath("$.id").isNotEmpty())
-            .andExpect(jsonPath("$.nome").value("Ana Teste"))
-            .andExpect(jsonPath("$.telefone").value("+5511961234567"))
-            .andExpect(jsonPath("$.idade").doesNotExist())
-            .andExpect(jsonPath("$.bairro").doesNotExist())
-            .andExpect(jsonPath("$.criadoEm").isNotEmpty())
-            .andExpect(jsonPath("$.atualizadoEm").isNotEmpty())
-            .andReturn();
-
-        URI localizacao = localizacaoDoContato(resultado);
-        String id = localizacao.getPath().substring(CONTATOS.length() + 1);
-
-        mvc.perform(get(localizacao))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(id))
-            .andExpect(jsonPath("$.nome").value("Ana Teste"));
-
-        mvc.perform(get(BUSCA_POR_TELEFONE).param("telefone", "11 96123-4567"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(id))
-            .andExpect(jsonPath("$.telefone").value("+5511961234567"));
+    void cadastroExclusivoPorFormularioDeveNormalizarEPreservarCamposPermitidos() throws Exception {
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isMethodNotAllowed());
+        UUID id = cadastrar("  Ana Teste  ", "(11) 96123-4567");
+        mvc.perform(get(BASE + "/{id}", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.nome").value("Ana Teste"))
+                .andExpect(jsonPath("$.telefone").value("+5511961234567"))
+                .andExpect(jsonPath("$.autorizacaoContato").value(true))
+                .andExpect(jsonPath("$.origemCadastro").value("FORMULARIO"))
+                .andExpect(jsonPath("$.idade").doesNotExist()).andExpect(jsonPath("$.bairro").doesNotExist())
+                .andExpect(jsonPath("$.criadoEm").isNotEmpty()).andExpect(jsonPath("$.atualizadoEm").isNotEmpty());
+        mvc.perform(get(BASE + "/por-telefone").param("telefone", "(11) 96123-4567"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()));
     }
 
     @Test
-    void deveListarContatosComPaginacao() throws Exception {
-        cadastrarContato("Bruno Teste", "(11) 96234-5678");
-        cadastrarContato("Ana Teste", "(11) 96123-4567");
-
-        mvc.perform(get(CONTATOS).param("page", "0").param("size", "1").param("sort", "nome,asc"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.content.length()").value(1))
-            .andExpect(jsonPath("$.content[0].nome").value("Ana Teste"))
-            .andExpect(jsonPath("$.page.size").value(1))
-            .andExpect(jsonPath("$.page.totalElements").value(2))
-            .andExpect(jsonPath("$.page.totalPages").value(2));
+    void pesquisaDeveCombinarNomeParcialSemDiferenciarCaixaETelefonePaginado() throws Exception {
+        cadastrar("Ana Teste", "(11) 96123-4567");
+        cadastrar("Bruno Teste", "(11) 96234-5678");
+        mvc.perform(get(BASE).param("nome", "aNA").param("telefone", "(96123)").param("size", "1").param("sort", "nome,asc"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].nome").value("Ana Teste"));
+        mvc.perform(get(BASE).param("nome", "%")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(0));
+        mvc.perform(get(BASE).param("sort", "campoInexistente,asc")).andExpect(status().isBadRequest());
+        mvc.perform(get(BASE).param("telefone", "abc")).andExpect(status().isBadRequest());
     }
 
     @Test
-    void deveRejeitarCampoDesconhecidoNaOrdenacao() throws Exception {
-        mvc.perform(get(CONTATOS).param("sort", "campoInexistente,asc"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.title").value("Parâmetro inválido"));
+    void atualizacaoDeveAuditarPreservarAutorizacaoERecusarDuplicidade() throws Exception {
+        UUID ana = cadastrar("Ana", "(11) 96123-4567");
+        cadastrar("Bruno", "(11) 96234-5678");
+        mvc.perform(put(BASE + "/{id}", ana).principal(() -> admin.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\"Ana Atualizada\",\"telefone\":\"(11) 96345-6789\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.autorizacaoContato").value(true))
+                .andExpect(jsonPath("$.telefone").value("+5511963456789"));
+        assertThat(jdbc.sql("SELECT responsavel_id FROM historico_correcao_contato WHERE contato_id=:id")
+                .param("id", ana).query(UUID.class).single()).isEqualTo(admin);
+        assertThat(jdbc.sql("SELECT dados_novos::text FROM historico_correcao_contato WHERE contato_id=:id")
+                .param("id", ana).query(String.class).single()).doesNotContain("idade", "bairro");
+        mvc.perform(put(BASE + "/{id}", ana).principal(() -> admin.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\"Ana\",\"telefone\":\"(11) 96234-5678\"}")).andExpect(status().isConflict());
+        mvc.perform(get(BASE + "/{id}", ana)).andExpect(jsonPath("$.telefone").value("+5511963456789"));
     }
 
     @Test
-    void deveRejeitarNomeETelefoneVaziosEIdadeNegativa() throws Exception {
-        mvc.perform(post(CONTATOS)
-                .contentType(MediaType.APPLICATION_JSON)
+    void atualizacaoDeveValidarNomeTelefoneEAutorizacaoExplicita() throws Exception {
+        UUID id = cadastrar("Ana", "(11) 96123-4567");
+        mvc.perform(put(BASE + "/{id}", id).principal(() -> admin.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\" \",\"telefone\":\"\"}")).andExpect(status().isBadRequest());
+        mvc.perform(put(BASE + "/{id}", id).principal(() -> admin.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\"Ana\",\"telefone\":\"123\"}")).andExpect(status().isBadRequest());
+        mvc.perform(put(BASE + "/{id}", id).principal(() -> admin.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\"Ana\",\"telefone\":\"(11) 96123-4567\",\"autorizacaoContato\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.autorizacaoContato").value(false));
+    }
+
+    @Test
+    void consultasNaoDevemIniciarAtendimentoEDevemPreservarHistorico() throws Exception {
+        UUID id = cadastrar("Ana", "(11) 96123-4567");
+        mvc.perform(get(BASE + "/{id}/atendimentos", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("AGUARDANDO_CONTATO"))
+                .andExpect(jsonPath("$[0].formularios.length()").value(1));
+        mvc.perform(get(BASE + "/{id}/primeiro-disparo/tentativas", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(BASE + "/{id}", UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get(BASE + "/por-telefone")).andExpect(status().isBadRequest());
+    }
+
+    private UUID cadastrar(String nome, String telefone) throws Exception {
+        String response = mvc.perform(post("/api/v1/formularios").contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"nome": " ", "telefone": "", "idade": -1}
-                    """))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.erros.nome").exists())
-            .andExpect(jsonPath("$.erros.telefone").exists())
-            .andExpect(jsonPath("$.erros.idade").exists());
-    }
-
-    @Test
-    void deveRejeitarIdadeFracionaria() throws Exception {
-        mvc.perform(post(CONTATOS)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"nome": "Ana Teste", "telefone": "(11) 96123-4567", "idade": -0.5}
-                    """))
-            .andExpect(status().isBadRequest());
-        assertThat(contatos.count()).isZero();
-    }
-
-    @Test
-    void deveRejeitarTelefoneInvalido() throws Exception {
-        enviarCadastro("Ana Teste", "123").andExpect(status().isBadRequest());
-        assertThat(contatos.count()).isZero();
-    }
-
-    @Test
-    void deveRejeitarCadastroComTelefoneJaUtilizadoEmOutraFormatacao() throws Exception {
-        URI contatoOriginal = cadastrarContato("Ana Teste", "(11) 96123-4567");
-
-        enviarCadastro("Bruno Teste", "+55 11 96123-4567").andExpect(status().isConflict());
-        assertThat(contatos.count()).isEqualTo(1);
-
-        mvc.perform(get(contatoOriginal))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.nome").value("Ana Teste"));
-    }
-
-    @Test
-    void deveAtualizarContatoMantendoOIdentificador() throws Exception {
-        URI contatoOriginal = cadastrarContato("Ana Teste", "(11) 96123-4567");
-        String id = contatoOriginal.getPath().substring(CONTATOS.length() + 1);
-
-        mvc.perform(put(contatoOriginal)
-                .principal(() -> responsavelId.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"nome": "Ana Atualizada", "telefone": "(11) 96234-5678", "idade": 27, "bairro": "Centro"}
-                    """))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(id))
-            .andExpect(jsonPath("$.nome").value("Ana Atualizada"))
-            .andExpect(jsonPath("$.telefone").value("+5511962345678"))
-            .andExpect(jsonPath("$.idade").value(27))
-            .andExpect(jsonPath("$.bairro").value("Centro"))
-            .andExpect(jsonPath("$.atualizadoEm").isNotEmpty());
-
-        mvc.perform(get(BUSCA_POR_TELEFONE).param("telefone", "(11) 96123-4567"))
-            .andExpect(status().isNotFound());
-        mvc.perform(get(BUSCA_POR_TELEFONE).param("telefone", "(11) 96234-5678"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(id));
-    }
-
-    @Test
-    void devePreservarContatoQuandoNovoTelefoneJaEstiverEmUso() throws Exception {
-        URI contatoOriginal = cadastrarContato("Ana Teste", "(11) 96123-4567");
-        cadastrarContato("Bruno Teste", "(11) 96234-5678");
-
-        mvc.perform(put(contatoOriginal)
-                .principal(() -> responsavelId.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"nome": "Ana Alterada", "telefone": "(11) 96234-5678"}
-                    """))
-            .andExpect(status().isConflict());
-
-        mvc.perform(get(contatoOriginal))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.nome").value("Ana Teste"))
-            .andExpect(jsonPath("$.telefone").value("+5511961234567"));
-    }
-
-    @Test
-    void deveResponder404AoConsultarOuEditarContatoInexistente() throws Exception {
-        UUID id = UUID.randomUUID();
-
-        mvc.perform(get(CONTATOS + "/{id}", id)).andExpect(status().isNotFound());
-        mvc.perform(get(BUSCA_POR_TELEFONE).param("telefone", "(11) 96123-4567"))
-            .andExpect(status().isNotFound());
-        mvc.perform(put(CONTATOS + "/{id}", id)
-                .principal(() -> responsavelId.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"nome": "Ana Teste", "telefone": "(11) 96123-4567"}
-                    """))
-            .andExpect(status().isNotFound());
-    }
-
-    private ResultActions enviarCadastro(String nome, String telefone) throws Exception {
-        return mvc.perform(post(CONTATOS)
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("""
-                {"nome": "%s", "telefone": "%s"}
-                """.formatted(nome, telefone)));
-    }
-
-    private URI cadastrarContato(String nome, String telefone) throws Exception {
-        return localizacaoDoContato(enviarCadastro(nome, telefone)
-            .andExpect(status().isCreated())
-            .andExpect(header().exists(HttpHeaders.LOCATION))
-            .andReturn());
-    }
-
-    private URI localizacaoDoContato(MvcResult resultado) {
-        URI localizacao = URI.create(resultado.getResponse().getHeader(HttpHeaders.LOCATION));
-        assertThat(localizacao.getPath()).matches(CONTATOS + "/[0-9a-f-]{36}");
-        return localizacao;
+                        {"nome":"%s","telefone":"%s","origemId":"%s","tipoDecisao":"CONVERSAO"}
+                        """.formatted(nome, telefone, origem))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(response, "$.id");
+        String detail = mvc.perform(get("/api/v1/formularios/{id}", id)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return UUID.fromString(JsonPath.read(detail, "$.contatoId"));
     }
 }

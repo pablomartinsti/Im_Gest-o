@@ -1,6 +1,7 @@
 package br.com.igrejabatistaimagem.consolidacao.repository;
 
 import java.util.UUID;
+import java.time.Instant;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,13 +20,13 @@ public interface FormularioRepository extends JpaRepository<Formulario, UUID> {
     @Modifying
     @Query(value = """
             INSERT INTO formularios
-                (id, dados_originais, chave_importacao, origem_id, tipo_decisao, autorizacao_contato, origem_registro)
-            VALUES (:id, CAST(:dados AS jsonb), :chave, :origemId, :tipoDecisao, :autorizacaoContato, 'IMPORTACAO')
+                (id, dados_originais, chave_importacao, origem_id, tipo_decisao, autorizacao_contato, origem_registro, data_original)
+            VALUES (:id, CAST(:dados AS jsonb), :chave, :origemId, :tipoDecisao, :autorizacaoContato, 'IMPORTACAO', :dataOriginal)
             ON CONFLICT (chave_importacao) DO NOTHING
             """, nativeQuery = true)
     int inserirSeAusente(@Param("id") UUID id, @Param("dados") String dados, @Param("chave") String chave,
             @Param("origemId") UUID origemId, @Param("tipoDecisao") String tipoDecisao,
-            @Param("autorizacaoContato") boolean autorizacaoContato);
+            @Param("autorizacaoContato") boolean autorizacaoContato, @Param("dataOriginal") Instant dataOriginal);
 
     @Modifying
     @Query(value = """
@@ -37,7 +38,8 @@ public interface FormularioRepository extends JpaRepository<Formulario, UUID> {
             @Param("anteriores") String anteriores, @Param("novos") String novos,
             @Param("responsavelId") UUID responsavelId);
 
-    Page<Formulario> findAllByOrigemIdIsNull(Pageable pagina);
+    boolean existsByAtendimentoIdAndStatusTriagemAndRecorrenteFalseAndAutorizacaoContatoTrue(
+            UUID atendimentoId, StatusTriagem status);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select f from Formulario f where f.id = :id")

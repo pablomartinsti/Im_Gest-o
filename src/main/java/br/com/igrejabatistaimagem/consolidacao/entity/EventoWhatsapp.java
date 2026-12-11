@@ -62,6 +62,16 @@ public class EventoWhatsapp {
     @Column(name = "falhou_em", updatable = false)
     private Instant falhouEm;
 
+    @Column(name = "atendimento_id")
+    private UUID atendimentoId;
+
+    public void vincularAtendimento(UUID atendimentoId) {
+        if (this.atendimentoId != null && !this.atendimentoId.equals(atendimentoId)) {
+            throw new IllegalStateException("Evento já vinculado a outro atendimento.");
+        }
+        this.atendimentoId = java.util.Objects.requireNonNull(atendimentoId);
+    }
+
     public void marcarProcessado(Instant agora) {
         this.processadoEm = agora;
     }

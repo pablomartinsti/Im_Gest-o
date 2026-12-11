@@ -2,6 +2,7 @@ package br.com.igrejabatistaimagem.consolidacao.repository;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 
 import jakarta.persistence.LockModeType;
 
@@ -9,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,8 +18,10 @@ import org.springframework.data.repository.query.Param;
 
 import br.com.igrejabatistaimagem.consolidacao.entity.Atendimento;
 import br.com.igrejabatistaimagem.consolidacao.enums.StatusAtendimento;
+import br.com.igrejabatistaimagem.consolidacao.enums.StatusPrimeiroEnvio;
+import br.com.igrejabatistaimagem.consolidacao.enums.TipoOrigemFormulario;
 
-public interface AtendimentoRepository extends JpaRepository<Atendimento, UUID> {
+public interface AtendimentoRepository extends JpaRepository<Atendimento, UUID>, JpaSpecificationExecutor<Atendimento> {
 
     @Query("select a.contato.id from Atendimento a where a.id = :id")
     Optional<UUID> buscarContatoId(@Param("id") UUID atendimentoId);
@@ -58,10 +62,6 @@ public interface AtendimentoRepository extends JpaRepository<Atendimento, UUID> 
     java.util.List<Atendimento> listarHistoricoPorContato(@Param("contatoId") UUID contatoId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Atendimento a where a.reservaId = :reservaId")
-    Optional<Atendimento> buscarPorReservaParaAtualizar(@Param("reservaId") UUID reservaId);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Atendimento a where a.metaMessageId = :metaMessageId")
     Optional<Atendimento> buscarPorMetaMessageIdParaAtualizar(@Param("metaMessageId") String metaMessageId);
 
@@ -70,36 +70,26 @@ public interface AtendimentoRepository extends JpaRepository<Atendimento, UUID> 
     Optional<Atendimento> buscarPorIdParaAtualizar(@Param("id") UUID id);
 
     @Query(value = """
-            SELECT * FROM atendimentos
-            WHERE status = 'AGUARDANDO_CONTATO' AND status_primeiro_envio = 'PENDENTE'
-              AND EXISTS (
-                  SELECT 1 FROM contatos c
-                  WHERE c.id = atendimentos.contato_id
-                    AND c.autorizacao_contato
-                    AND c.origem_cadastro IN ('FORMULARIO', 'IMPORTACAO')
-                    AND (c.primeiro_disparo_reservado_em IS NULL OR atendimentos.nova_tentativa_solicitada)
-              )
+            SELECT c.id FROM contatos c JOIN atendimentos a ON a.contato_id = c.id
+            WHERE a.status = 'AGUARDANDO_CONTATO' AND a.status_primeiro_envio = 'PENDENTE'
+              AND c.autorizacao_contato AND c.origem_cadastro IN ('FORMULARIO', 'IMPORTACAO')
+              AND c.primeiro_disparo_reservado_em IS NULL
               AND EXISTS (
                   SELECT 1 FROM formularios f
-                  WHERE f.atendimento_id = atendimentos.id
+                  WHERE f.atendimento_id = a.id
                     AND f.status_triagem = 'VINCULADO'
-                    AND (f.recorrente = FALSE OR atendimentos.nova_tentativa_solicitada)
+                    AND f.recorrente = FALSE AND f.autorizacao_contato
               )
               AND NOT EXISTS (
                   SELECT 1 FROM formularios f
-                  WHERE f.atendimento_id = atendimentos.id
+                  WHERE f.atendimento_id = a.id
                     AND f.status_triagem <> 'VINCULADO'
               )
-            ORDER BY criado_em, id
+              AND NOT EXISTS (SELECT 1 FROM tentativas_primeiro_disparo t WHERE t.contato_id = c.id)
+            ORDER BY a.criado_em, a.id
             LIMIT 1
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF c SKIP LOCKED
             """, nativeQuery = true)
-    Optional<Atendimento> buscarProximoPendenteParaAtualizar();
+    Optional<UUID> buscarProximoContatoElegivelParaAtualizar();
 
-    @Override
-    @EntityGraph(attributePaths = "contato")
-    Page<Atendimento> findAll(Pageable pagina);
-
-    @EntityGraph(attributePaths = "contato")
-    Page<Atendimento> findAllByStatus(StatusAtendimento status, Pageable pagina);
 }

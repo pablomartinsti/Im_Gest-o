@@ -15,6 +15,7 @@ public record FormularioResponse(
         StatusTriagem statusTriagem,
         UUID contatoId,
         Instant importadoEm,
+        Instant dataOriginal,
         UUID origemId,
         TipoDecisao tipoDecisao,
         boolean autorizacaoContato,

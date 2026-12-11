@@ -20,7 +20,7 @@ class ContatoMapperTests {
         var id = UUID.randomUUID();
         var criadoEm = Instant.parse("2026-12-01T15:00:00Z");
         var atualizadoEm = Instant.parse("2026-12-02T15:00:00Z");
-        var contato = new Contato("Ana Teste", "+5511961234567", (short) 25, "Centro");
+        var contato = new Contato("Ana Teste", "+5511961234567", true, br.com.igrejabatistaimagem.consolidacao.enums.OrigemCadastroContato.FORMULARIO);
         ReflectionTestUtils.setField(contato, "id", id);
         ReflectionTestUtils.setField(contato, "criadoEm", criadoEm);
         ReflectionTestUtils.setField(contato, "atualizadoEm", atualizadoEm);
@@ -28,6 +28,6 @@ class ContatoMapperTests {
         var resposta = mapper.paraResposta(contato);
 
         assertThat(resposta).isEqualTo(new ContatoResponse(
-                id, "Ana Teste", "+5511961234567", (short) 25, "Centro", criadoEm, atualizadoEm));
+                id, "Ana Teste", "+5511961234567", true, br.com.igrejabatistaimagem.consolidacao.enums.OrigemCadastroContato.FORMULARIO, criadoEm, atualizadoEm));
     }
 }

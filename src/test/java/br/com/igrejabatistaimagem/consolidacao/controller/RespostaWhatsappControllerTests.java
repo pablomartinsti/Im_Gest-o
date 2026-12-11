@@ -159,8 +159,17 @@ class RespostaWhatsappControllerTests {
     void naoDeveReabrirAtendimentoConcluido() throws Exception {
 
         String atendimento = prepararAtendimento();
+        String admin;
+        try (var c = fonteDeDados.getConnection(); var q = c.createStatement();
+                var rs = q.executeQuery("SELECT id FROM usuarios WHERE perfil='ADMIN'")) {
+            rs.next(); admin = rs.getString(1);
+        }
+        mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", atendimento)
+                .principal(() -> admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"confirmado\":true,\"motivo\":\"Contato confirmado no WhatsApp\"}"))
+                .andExpect(status().isOk());
 
-        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", atendimento)
+        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", atendimento).principal(() -> admin)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":\"CONCLUIDO\"}"))
                 .andExpect(status().isOk());

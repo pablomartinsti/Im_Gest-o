@@ -123,20 +123,16 @@ class AtendimentoControllerTests {
     }
 
     @Test
-    void deveRegistrarAutorizacaoDoFormularioSemTornarContatoManualElegivel() throws Exception {
-        var manual = mvc.perform(post("/api/v1/contatos")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"nome":"Ana Teste","telefone":"(11) 96123-4567",
-                         "idade":null,"bairro":null,"autorizacaoContato":false}
-                        """))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String contatoId = lerCampo(manual, "$.id");
-
+    void devePreservarOrigemManualLegadaSemPermitirCadastroPelaApi() throws Exception {
+        String contatoId;
+        try (var c = fonteDeDados.getConnection(); var statement = c.prepareStatement(
+                "INSERT INTO contatos (nome,telefone,origem_cadastro) VALUES ('Ana Teste','+5511961234567','MANUAL') RETURNING id")) {
+            try (var rs = statement.executeQuery()) { rs.next(); contatoId = rs.getString(1); }
+        }
+        mvc.perform(post("/api/v1/contatos").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isMethodNotAllowed());
         assertThat(vincularFormulario("Ana Teste", TELEFONE)).isEqualTo(contatoId);
-        mvc.perform(get("/api/v1/contatos/{id}", contatoId))
-                .andExpect(status().isOk())
+        mvc.perform(get("/api/v1/contatos/{id}", contatoId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.origemCadastro").value("MANUAL"))
                 .andExpect(jsonPath("$.autorizacaoContato").value(true));
         reservarContato(contatoId).andExpect(status().isNoContent());
@@ -172,6 +168,7 @@ class AtendimentoControllerTests {
         var primeiro = mvc.perform(get(ATENDIMENTOS).param("status", "AGUARDANDO_CONTATO"))
                 .andExpect(status().isOk()).andReturn();
         String atendimentoAntigo = lerCampo(primeiro, "$.content[0].id");
+        iniciarManual(atendimentoAntigo).andExpect(status().isOk());
         atualizarStatus(atendimentoAntigo, "CONCLUIDO").andExpect(status().isOk());
 
         var recorrente = enviarFormulario("Ana Teste", TELEFONE)
@@ -204,8 +201,7 @@ class AtendimentoControllerTests {
                 .andExpect(status().isOk()).andReturn();
         String id = lerCampo(atendimento, "$.content[0].id");
 
-        mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", id)
-                .principal(() -> responsavelId.toString()))
+        iniciarManual(id)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EM_ATENDIMENTO"))
                 .andExpect(jsonPath("$.iniciadoManualmente").value(true))
@@ -219,54 +215,22 @@ class AtendimentoControllerTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"130429", "131016", "131000"})
-    void deveSolicitarNovaTentativaSomenteAposFalhaElegivelEPreservarTentativas(String codigoFalha) throws Exception {
+    @ValueSource(strings = {"130429", "131016", "131026", "999999"})
+    void deveImpedirQualquerReenvioAposFalhaConfirmadaEPreservarHistorico(String codigoFalha) throws Exception {
         String contatoId = vincularFormulario("Ana Teste", TELEFONE);
-        var primeira = reservarContato(contatoId).andExpect(status().isCreated()).andReturn();
-        String atendimentoId = lerCampo(primeira, "$.atendimentoId");
-        devolverResultado(lerCampo(primeira, "$.reservaId"),
-                "{\"codigoFalha\":\"%s\",\"descricaoFalhaOriginal\":\"Falha simulada %s\"}"
-                        .formatted(codigoFalha, codigoFalha))
+        var reserva = reservarContato(contatoId).andExpect(status().isCreated()).andReturn();
+        String atendimentoId = lerCampo(reserva, "$.atendimentoId");
+        devolverResultado(lerCampo(reserva, "$.reservaId"), "{\"codigoFalha\":\"%s\"}".formatted(codigoFalha))
                 .andExpect(status().isNoContent());
-
         reservarContato(contatoId).andExpect(status().isNoContent());
+        mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", contatoId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].status").value("FALHA"))
+                .andExpect(jsonPath("$[0].permiteNovoDisparo").doesNotExist());
+        iniciarManual(atendimentoId).andExpect(status().isOk());
         assertThat(tentativas.findAllByContatoIdOrderByIniciadoEmAsc(UUID.fromString(contatoId))).hasSize(1);
-        String motivoEsperado = codigoFalha.equals("130429") ? "limite de envio"
-                : codigoFalha.equals("131016") ? "temporariamente indisponível" : "falha inesperada";
-        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", contatoId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].descricaoFalhaSimplificada", containsString(motivoEsperado)))
-                .andExpect(jsonPath("$[0].orientacaoFalha").isNotEmpty())
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(true))
-                .andExpect(jsonPath("$[0].codigoFalha").doesNotExist())
-                .andExpect(jsonPath("$[0].descricaoFalhaOriginal").doesNotExist());
-        consultarAtendimento(atendimentoId)
-                .andExpect(jsonPath("$.permiteNovoDisparo").value(true))
-                .andExpect(jsonPath("$.descricaoFalhaSimplificada").isNotEmpty())
-                .andExpect(jsonPath("$.orientacaoFalha").isNotEmpty())
-                .andExpect(jsonPath("$.codigoFalha").doesNotExist());
-
-        mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId)
-                .principal(() -> responsavelId.toString()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.permiteNovoDisparo").value(false));
-        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", contatoId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false));
-        mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId)
-                .principal(() -> responsavelId.toString()))
-                .andExpect(status().isConflict());
-
-        var segunda = reservarContato(contatoId).andExpect(status().isCreated()).andReturn();
-        devolverResultado(lerCampo(segunda, "$.reservaId"),
-                "{\"codigoFalha\":\"%s\",\"descricaoFalhaOriginal\":\"Segunda falha confirmada\"}"
-                        .formatted(codigoFalha))
-                .andExpect(status().isNoContent());
-        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", contatoId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false))
-                .andExpect(jsonPath("$[1].permiteNovoDisparo").value(true));
-        assertThat(tentativas.findAllByContatoIdOrderByIniciadoEmAsc(UUID.fromString(contatoId))).hasSize(2);
     }
 
     @ParameterizedTest
@@ -308,21 +272,21 @@ class AtendimentoControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].descricaoFalhaSimplificada", containsString(trechoDoMotivo)))
                 .andExpect(jsonPath("$[0].orientacaoFalha").isNotEmpty())
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false))
+                .andExpect(jsonPath("$[0].permiteNovoDisparo").doesNotExist())
                 .andExpect(jsonPath("$[0].codigoFalha").doesNotExist())
                 .andExpect(jsonPath("$[0].descricaoFalhaOriginal").doesNotExist());
         var tentativa = tentativas.findAllByContatoIdOrderByIniciadoEmAsc(UUID.fromString(contatoId)).getFirst();
         assertThat(tentativa.getCodigoFalha()).isEqualTo(codigoFalha);
         assertThat(tentativa.getDescricaoFalhaOriginal()).isEqualTo("Detalhe original do provedor");
         consultarAtendimento(atendimentoId)
-                .andExpect(jsonPath("$.permiteNovoDisparo").value(false))
+                .andExpect(jsonPath("$.permiteNovoDisparo").doesNotExist())
                 .andExpect(jsonPath("$.descricaoFalhaSimplificada").isNotEmpty())
                 .andExpect(jsonPath("$.orientacaoFalha").isNotEmpty())
                 .andExpect(jsonPath("$.codigoFalha").doesNotExist())
                 .andExpect(jsonPath("$.motivoBloqueioDisparo").doesNotExist());
         mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId)
                 .principal(() -> responsavelId.toString()))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -338,13 +302,13 @@ class AtendimentoControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].descricaoFalhaSimplificada", containsString("não conseguiu entregar")))
                 .andExpect(jsonPath("$[0].orientacaoFalha", containsString("não confirma")))
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false));
+                .andExpect(jsonPath("$[0].permiteNovoDisparo").doesNotExist());
         consultarAtendimento(atendimentoId)
-                .andExpect(jsonPath("$.permiteNovoDisparo").value(false))
+                .andExpect(jsonPath("$.permiteNovoDisparo").doesNotExist())
                 .andExpect(jsonPath("$.orientacaoFalha", containsString("não confirma")));
         mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId)
                 .principal(() -> responsavelId.toString()))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
         reservarContato(contatoId).andExpect(status().isNoContent());
     }
 
@@ -362,20 +326,19 @@ class AtendimentoControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].descricaoFalhaSimplificada", containsString("não classificada")))
                 .andExpect(jsonPath("$[0].orientacaoFalha", containsString("confirme a causa")))
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false))
+                .andExpect(jsonPath("$[0].permiteNovoDisparo").doesNotExist())
                 .andExpect(jsonPath("$[0].codigoFalha").doesNotExist())
                 .andExpect(jsonPath("$[0].descricaoFalhaOriginal").doesNotExist());
         var tentativa = tentativas.findAllByContatoIdOrderByIniciadoEmAsc(UUID.fromString(contatoId)).getFirst();
         assertThat(tentativa.getCodigoFalha()).isEqualTo("999999");
         assertThat(tentativa.getDescricaoFalhaOriginal()).isEqualTo("Detalhe desconhecido do provedor");
         consultarAtendimento(atendimentoId)
-                .andExpect(jsonPath("$.permiteNovoDisparo").value(false));
+                .andExpect(jsonPath("$.permiteNovoDisparo").doesNotExist());
         mvc.perform(post(ATENDIMENTOS + "/{id}/primeiro-disparo/nova-tentativa", atendimentoId)
                 .principal(() -> responsavelId.toString()))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
 
-        mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", atendimentoId)
-                .principal(() -> responsavelId.toString()))
+        iniciarManual(atendimentoId)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EM_ATENDIMENTO"))
                 .andExpect(jsonPath("$.iniciadoManualmente").value(true));
@@ -396,7 +359,7 @@ class AtendimentoControllerTests {
         mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", contatoId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].status").value("EM_ENVIO"))
-                .andExpect(jsonPath("$[0].permiteNovoDisparo").value(false));
+                .andExpect(jsonPath("$[0].permiteNovoDisparo").doesNotExist());
         reservarContato(contatoId).andExpect(status().isNoContent());
     }
 
@@ -592,29 +555,19 @@ class AtendimentoControllerTests {
     }
 
     @Test
-    void deveValidarMotivoSomenteNaFinalizacaoMesmoNoStatusAtual() throws Exception {
+    void deveValidarSomenteStatusFinaisExigirMotivoERegistrarResponsavel() throws Exception {
         vincularFormulario("Ana Teste", TELEFONE);
         String id = lerCampo(mvc.perform(get(ATENDIMENTOS)).andReturn(), "$.content[0].id");
-
-        atualizarStatus(id, "EM_ATENDIMENTO").andExpect(status().isOk());
-        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", id)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"status":"EM_ATENDIMENTO","motivo":"Só na finalização"}
-                        """))
-            .andExpect(status().isConflict());
-
-        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", id)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"status":"ENCERRADO","motivo":"  A pessoa pediu para encerrar  "}
-                        """))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.encerradoEm").isNotEmpty())
-            .andExpect(jsonPath("$.motivoFinalizacao").value("A pessoa pediu para encerrar"));
-        atualizarStatus(id, "ENCERRADO")
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.motivoFinalizacao").value("A pessoa pediu para encerrar"));
+        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", id).principal(() -> responsavelId.toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"EM_ATENDIMENTO\"}"))
+                .andExpect(status().isBadRequest());
+        atualizarStatus(id, "CONCLUIDO").andExpect(status().isConflict());
+        mvc.perform(patch(ATENDIMENTOS + "/{id}/status", id).principal(() -> responsavelId.toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ENCERRADO\"}"))
+                .andExpect(status().isBadRequest());
+        atualizarStatus(id, "ENCERRADO").andExpect(status().isOk())
+                .andExpect(jsonPath("$.finalizadoPor").value(responsavelId.toString()));
+        atualizarStatus(id, "ENCERRADO").andExpect(status().isConflict());
     }
 
     @Test
@@ -625,7 +578,7 @@ class AtendimentoControllerTests {
             .andExpect(status().isNotFound());
         mvc.perform(patch(ATENDIMENTOS + "/{id}/status", atendimentoId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"EM_ATENDIMENTO\"}"))
+                .content("{\"status\":\"ENCERRADO\",\"motivo\":\"Teste\"}"))
             .andExpect(status().isNotFound());
     }
 
@@ -684,6 +637,61 @@ class AtendimentoControllerTests {
             .andExpect(jsonPath("$.statusPrimeiroEnvio").value("ENTREGUE"));
         assertThat(eventosWhatsapp.findAllByMetaMessageIdOrderByOcorridoEmAsc(WAMID_TESTE))
             .singleElement().satisfies(evento -> assertThat(evento.getProcessadoEm()).isNotNull());
+    }
+
+
+    @Test
+    void inicioManualDeveExigirBodyConfirmacaoMotivoEAutorizacao() throws Exception {
+        String contatoId = vincularFormulario("Ana Teste", TELEFONE);
+        String id = lerCampo(mvc.perform(get(ATENDIMENTOS)).andReturn(), "$.content[0].id");
+        mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", id).principal(() -> responsavelId.toString()))
+                .andExpect(status().isBadRequest());
+        for (String body : List.of("{\"confirmado\":false,\"motivo\":\"Teste\"}", "{\"confirmado\":true,\"motivo\":\" \"}")) {
+            mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", id).principal(() -> responsavelId.toString())
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
+        try (var c = fonteDeDados.getConnection(); var query = c.prepareStatement("UPDATE contatos SET autorizacao_contato=false WHERE id=?")) {
+            query.setObject(1, UUID.fromString(contatoId)); query.executeUpdate();
+        }
+        iniciarManual(id).andExpect(status().isConflict());
+        reservarContato(contatoId).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void resultadoIncertoDeveImpedirInicioManualSemSerConvertidoEmFalha() throws Exception {
+        String contatoId = vincularFormulario("Ana Teste", TELEFONE);
+        var reserva = reservarContato(contatoId).andExpect(status().isCreated()).andReturn();
+        String id = lerCampo(reserva, "$.atendimentoId");
+        iniciarManual(id).andExpect(status().isConflict());
+        consultarAtendimento(id).andExpect(jsonPath("$.statusPrimeiroEnvio").value("EM_ENVIO"))
+                .andExpect(jsonPath("$.iniciadoManualmente").value(false));
+    }
+
+    @Test
+    void reservaEInicioManualConcorrentesDevemTerSomenteUmVencedor() throws Exception {
+        String contatoId = vincularFormulario("Ana Teste", TELEFONE);
+        String id = lerCampo(mvc.perform(get(ATENDIMENTOS)).andReturn(), "$.content[0].id");
+        var resultados = executarConcorrentemente(
+                () -> reservarContato(contatoId).andReturn().getResponse().getStatus(),
+                () -> iniciarManual(id).andReturn().getResponse().getStatus());
+        assertThat(resultados.equals(List.of(201, 409)) || resultados.equals(List.of(204, 200))).isTrue();
+    }
+
+    @Test
+    void filtrosEDetalhesDevemUsarFormulariosDaSessaoSemDuplicarAtendimentos() throws Exception {
+        vincularFormulario("Ana Teste", TELEFONE);
+        enviarFormulario("Ana Teste", TELEFONE).andExpect(status().isCreated());
+        var response = mvc.perform(get(ATENDIMENTOS).param("nome", "aNA").param("telefone", "96123")
+                .param("tipo", "CULTO").param("origemId", "11111111-1111-4111-8111-111111111111")
+                .param("status", "AGUARDANDO_CONTATO").param("statusPrimeiroEnvio", "PENDENTE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1)).andReturn();
+        consultarAtendimento(lerCampo(response, "$.content[0].id"))
+                .andExpect(jsonPath("$.formularios.length()").value(2))
+                .andExpect(jsonPath("$.formularios[0].origem.tipo").value("CULTO"));
+        mvc.perform(get(ATENDIMENTOS).param("inicio", "2026-12-10").param("fim", "2026-12-09"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(ATENDIMENTOS).param("tipo", "GI")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(0));
     }
 
     private static List<Integer> executarConcorrentemente(Callable<Integer> primeira, Callable<Integer> segunda)
@@ -758,10 +766,18 @@ class AtendimentoControllerTests {
         return mvc.perform(get(ATENDIMENTOS + "/{id}", id)).andExpect(status().isOk());
     }
 
+
+    private ResultActions iniciarManual(String id) throws Exception {
+        return mvc.perform(post(ATENDIMENTOS + "/{id}/iniciar-manualmente", id)
+                .principal(() -> responsavelId.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"confirmado\":true,\"motivo\":\"Contato realizado manualmente no WhatsApp.\"}"));
+    }
+
     private ResultActions atualizarStatus(String id, String novoStatus) throws Exception {
+        if ("EM_ATENDIMENTO".equals(novoStatus)) return iniciarManual(id);
         return mvc.perform(patch(ATENDIMENTOS + "/{id}/status", id)
-            .principal(() -> responsavelId.toString()).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"status\":\"%s\"}".formatted(novoStatus)));
+                .principal(() -> responsavelId.toString()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"%s\",\"motivo\":\"Finalização de teste\"}".formatted(novoStatus)));
     }
 
     private static String lerCampo(MvcResult resposta, String caminho) throws Exception {

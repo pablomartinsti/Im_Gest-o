@@ -264,7 +264,7 @@ class UsuarioControllerTests {
 
         for (String rota : List.of(USUARIOS, USUARIOS + "/" + usuario.id(), "/api/v1/atendimentos",
                 "/api/v1/contatos", "/api/v1/formularios", "/api/v1/formularios/origens/administracao",
-                "/api/v1/relatorios/resumo")) {
+                "/api/v1/relatorios/pessoas", "/api/v1/relatorios/atendimentos", "/api/v1/relatorios/formularios")) {
             mvc.perform(get(rota).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isForbidden());
         }

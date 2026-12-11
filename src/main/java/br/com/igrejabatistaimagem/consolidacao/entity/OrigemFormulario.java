@@ -42,6 +42,8 @@ public class OrigemFormulario {
 
     public void alterarAtiva(boolean ativa) { this.ativa = ativa; }
 
+    public void alterarNome(String nome) { this.nome = nome; }
+
     public OrigemFormulario(String nome, TipoOrigemFormulario tipo, int ordem) {
         this.nome = nome;
         this.tipo = tipo;

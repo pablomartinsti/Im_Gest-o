@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import br.com.igrejabatistaimagem.consolidacao.dto.request.AtivaRequest;
-import br.com.igrejabatistaimagem.consolidacao.dto.request.CorrigirOrigemRequest;
+import br.com.igrejabatistaimagem.consolidacao.dto.request.NomeOrigemRequest;
 import br.com.igrejabatistaimagem.consolidacao.dto.request.FormularioRequest;
 import br.com.igrejabatistaimagem.consolidacao.dto.request.CorrigirFormularioRequest;
 import br.com.igrejabatistaimagem.consolidacao.dto.request.OrigemFormularioRequest;
@@ -70,16 +70,16 @@ public class FormularioController {
     }
 
     @PostMapping(path = "/origens", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<OrigemFormularioResponse> cadastrarOrigem(@Valid @RequestBody OrigemFormularioRequest requisicao) {
-        var origem = origemFormularioService.cadastrar(requisicao);
+    public ResponseEntity<OrigemFormularioResponse> cadastrarOrigem(@Valid @RequestBody OrigemFormularioRequest requisicao,
+            Principal principal) {
+        var origem = origemFormularioService.cadastrar(requisicao, UUID.fromString(principal.getName()));
         return ResponseEntity.created(URI.create(CAMINHO + "/origens/" + origem.id())).body(origem);
     }
 
     @PostMapping(path = "/importacoes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ImportacaoFormularioResponse importar(@RequestParam("arquivo") MultipartFile arquivo,
-            @RequestParam(required = false) UUID origemId) {
+    public ImportacaoFormularioResponse importar(@RequestParam("arquivo") MultipartFile arquivo) {
         try (var planilha = arquivo.getInputStream()) {
-            return formularioService.importar(planilha, origemId);
+            return formularioService.importar(planilha);
         } catch (IOException excecao) {
             throw new ArquivoFormularioInvalidoException("Não foi possível ler o arquivo Excel.");
         }
@@ -92,25 +92,26 @@ public class FormularioController {
 
     @PatchMapping("/origens/{id}/ativa")
     public OrigemFormularioResponse alterarAtiva(@PathVariable UUID id,
-            @Valid @RequestBody AtivaRequest requisicao) {
-        return origemFormularioService.alterarAtiva(id, requisicao.ativa());
+            @Valid @RequestBody AtivaRequest requisicao, Principal principal) {
+        return origemFormularioService.alterarAtiva(id, requisicao.ativa(), UUID.fromString(principal.getName()));
     }
 
-    @GetMapping("/sem-origem")
-    public PagedModel<FormularioResponse> listarSemOrigem(@PageableDefault(sort = "id") Pageable pagina) {
-        return new PagedModel<>(formularioService.listarSemOrigem(pagina));
-    }
-
-    @PatchMapping("/{id}/origem")
-    public FormularioResponse corrigirOrigem(@PathVariable UUID id, @Valid @RequestBody CorrigirOrigemRequest requisicao,
+    @PatchMapping("/origens/{id}/nome")
+    public OrigemFormularioResponse alterarNome(@PathVariable UUID id, @Valid @RequestBody NomeOrigemRequest requisicao,
             Principal principal) {
-        return formularioService.corrigirOrigem(id, requisicao.origemId(), UUID.fromString(principal.getName()));
+        return origemFormularioService.alterarNome(id, requisicao.nome(), UUID.fromString(principal.getName()));
     }
 
     @GetMapping
     public PagedModel<FormularioResponse> listar(
             @RequestParam(required = false) StatusTriagem status,
             @PageableDefault(sort = "importadoEm", direction = Sort.Direction.DESC) Pageable pagina) {
+        for (var ordem : pagina.getSort()) {
+            if (!java.util.Set.of("importadoEm", "dataOriginal", "statusTriagem", "id").contains(ordem.getProperty())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Parâmetro de ordenação inválido.");
+            }
+        }
         var ordenacao = pagina.getSort();
         if (ordenacao.getOrderFor("id") == null) {
             pagina = PageRequest.of(pagina.getPageNumber(), pagina.getPageSize(), ordenacao.and(Sort.by("id")));

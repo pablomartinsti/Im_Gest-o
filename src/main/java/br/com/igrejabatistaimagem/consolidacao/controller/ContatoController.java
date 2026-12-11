@@ -1,6 +1,5 @@
 package br.com.igrejabatistaimagem.consolidacao.controller;
 
-import java.net.URI;
 import java.util.UUID;
 import java.security.Principal;
 
@@ -13,10 +12,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,20 +33,23 @@ public class ContatoController {
 
     private final ContatoService contatoService;
 
-    @PostMapping
-    public ResponseEntity<ContatoResponse> cadastrar(@Valid @RequestBody ContatoRequest dados) {
-        ContatoResponse contato = contatoService.cadastrar(dados);
-        URI localizacao = URI.create(CAMINHO + "/" + contato.id());
-        return ResponseEntity.created(localizacao).body(contato);
-    }
-
     @GetMapping
-    public PagedModel<ContatoResponse> listar(@PageableDefault(sort = {"nome", "id"}) Pageable pagina) {
+    public PagedModel<ContatoResponse> listar(@RequestParam(required = false) String nome,
+            @RequestParam(required = false) String telefone,
+            @PageableDefault(sort = {"nome", "id"}) Pageable pagina) {
+        for (var ordem : pagina.getSort()) {
+            if (!ordem.getProperty().equals("nome") && !ordem.getProperty().equals("telefone")
+                    && !ordem.getProperty().equals("id") && !ordem.getProperty().equals("criadoEm")
+                    && !ordem.getProperty().equals("atualizadoEm")) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Parâmetro de ordenação inválido.");
+            }
+        }
         var ordenacao = pagina.getSort();
         if (ordenacao.getOrderFor("id") == null) {
             pagina = PageRequest.of(pagina.getPageNumber(), pagina.getPageSize(), ordenacao.and(Sort.by("id")));
         }
-        return new PagedModel<>(contatoService.listar(pagina));
+        return new PagedModel<>(contatoService.listar(nome, telefone, pagina));
     }
 
     @GetMapping("/{id}")

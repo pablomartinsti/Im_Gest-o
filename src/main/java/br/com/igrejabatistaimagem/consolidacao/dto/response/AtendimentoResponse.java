@@ -2,6 +2,7 @@ package br.com.igrejabatistaimagem.consolidacao.dto.response;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 
 import br.com.igrejabatistaimagem.consolidacao.enums.StatusAtendimento;
 import br.com.igrejabatistaimagem.consolidacao.enums.StatusPrimeiroEnvio;
@@ -24,6 +25,8 @@ public record AtendimentoResponse(
         Instant primeiraRespostaEm,
         Instant encerradoEm, String motivoFinalizacao,
         boolean iniciadoManualmente, Instant iniciadoManualmenteEm, UUID iniciadoManualmentePor,
-        boolean permiteNovoDisparo
+        String iniciadoManualmenteMotivo,
+        UUID finalizadoPor,
+        List<FormularioAtendimentoResponse> formularios
 ) {
 }

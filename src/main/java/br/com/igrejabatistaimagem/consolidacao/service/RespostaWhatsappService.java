@@ -76,7 +76,7 @@ public class RespostaWhatsappService {
 
                     Instant agora = Instant.now();
 
-                    atendimento.registrarResposta(
+                    boolean aceita = atendimento.registrarResposta(
                             ocorridoEm, agora);
 
                     eventos
@@ -88,8 +88,10 @@ public class RespostaWhatsappService {
                                         TipoEventoWhatsapp.RESPONDIDO
                                 && evento.getOcorridoEm()
                                         .equals(ocorridoEm))
-                        .forEach(evento ->
-                                evento.marcarProcessado(agora));
+                        .forEach(evento -> {
+                            if (aceita) evento.vincularAtendimento(atendimento.getId());
+                            evento.marcarProcessado(agora);
+                        });
                 });
     }
 

@@ -96,6 +96,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return criarProblema(HttpStatus.BAD_REQUEST, "Parâmetro inválido", "Confira os parâmetros informados.");
     }
 
+    @ExceptionHandler(org.springframework.dao.InvalidDataAccessApiUsageException.class)
+    public ProblemDetail tratarUsoInvalidoDados() {
+        return criarProblema(HttpStatus.BAD_REQUEST, "Parâmetro inválido", "Confira os parâmetros informados.");
+    }
+
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     public ProblemDetail tratarStatus(org.springframework.web.server.ResponseStatusException ex) {
         return criarProblema(ex.getStatusCode(), "Solicitação rejeitada", ex.getReason());

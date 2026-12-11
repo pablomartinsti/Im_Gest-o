@@ -1,131 +1,119 @@
+
 package br.com.igrejabatistaimagem.consolidacao.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-
-import br.com.igrejabatistaimagem.consolidacao.dto.request.ContatoRequest;
-import br.com.igrejabatistaimagem.consolidacao.entity.Contato;
-import br.com.igrejabatistaimagem.consolidacao.exception.ContatoNaoEncontradoException;
-import br.com.igrejabatistaimagem.consolidacao.exception.TelefoneEmUsoException;
-import br.com.igrejabatistaimagem.consolidacao.exception.TelefoneInvalidoException;
-import br.com.igrejabatistaimagem.consolidacao.mapper.ContatoMapper;
-import br.com.igrejabatistaimagem.consolidacao.repository.ContatoRepository;
-import br.com.igrejabatistaimagem.consolidacao.repository.AtendimentoRepository;
-import br.com.igrejabatistaimagem.consolidacao.repository.TentativaPrimeiroDisparoRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
+import br.com.igrejabatistaimagem.consolidacao.dto.request.ContatoRequest;
+import br.com.igrejabatistaimagem.consolidacao.entity.Contato;
+import br.com.igrejabatistaimagem.consolidacao.enums.OrigemCadastroContato;
+import br.com.igrejabatistaimagem.consolidacao.exception.*;
+import br.com.igrejabatistaimagem.consolidacao.mapper.ContatoMapper;
+import br.com.igrejabatistaimagem.consolidacao.repository.*;
 
 @ExtendWith(MockitoExtension.class)
 class ContatoServiceTests {
-
-    private static final String TELEFONE_NORMALIZADO = "+5511961234567";
-
-    @Mock
-    private ContatoRepository contatos;
-
-    @Mock
-    private AtendimentoRepository atendimentos;
-
-    @Mock
-    private TentativaPrimeiroDisparoRepository tentativas;
-
+    private static final String TELEFONE = "+5511961234567";
+    @Mock private ContatoRepository contatos;
     private ContatoService servico;
 
     @BeforeEach
     void prepararServico() {
         servico = new ContatoService(contatos, new NormalizadorTelefone(), new ContatoMapper(),
-                atendimentos, mock(AtendimentoService.class), tentativas,
-                mock(JdbcClient.class), mock(JsonMapper.class));
-    }
-
-    @Test
-    void deveNormalizarTelefoneELimparDadosAoCadastrar() {
-        when(contatos.saveAndFlush(any(Contato.class))).thenAnswer(chamada -> chamada.getArgument(0));
-
-        var resposta = servico.cadastrar(new ContatoRequest("  Ana Teste  ", "(11) 96123-4567", (short) 25, "  "));
-
-        var contatoSalvo = ArgumentCaptor.forClass(Contato.class);
-        verify(contatos).saveAndFlush(contatoSalvo.capture());
-        assertThat(contatoSalvo.getValue().getTelefone()).isEqualTo(TELEFONE_NORMALIZADO);
-        assertThat(resposta.nome()).isEqualTo("Ana Teste");
-        assertThat(resposta.telefone()).isEqualTo(TELEFONE_NORMALIZADO);
-        assertThat(resposta.idade()).isEqualTo((short) 25);
-        assertThat(resposta.bairro()).isNull();
+                mock(AtendimentoRepository.class), mock(AtendimentoService.class),
+                mock(TentativaPrimeiroDisparoRepository.class), mock(JdbcClient.class), mock(JsonMapper.class));
     }
 
     @Test
     void deveBuscarPeloTelefoneNormalizado() {
-        when(contatos.findByTelefone(TELEFONE_NORMALIZADO))
-                .thenReturn(Optional.of(new Contato("Ana Teste", TELEFONE_NORMALIZADO, null, null)));
-
-        var resposta = servico.buscarPorTelefone("+55 11 96123-4567");
-
-        assertThat(resposta.nome()).isEqualTo("Ana Teste");
-        assertThat(resposta.telefone()).isEqualTo(TELEFONE_NORMALIZADO);
+        when(contatos.findByTelefone(TELEFONE)).thenReturn(Optional.of(contato()));
+        assertThat(servico.buscarPorTelefone("(11) 96123-4567").telefone()).isEqualTo(TELEFONE);
     }
 
     @Test
-    void deveInformarContatoInexistenteAoConsultarPorId() {
-        var id = UUID.randomUUID();
+    void deveInformarContatoInexistente() {
+        UUID id = UUID.randomUUID();
         when(contatos.findById(id)).thenReturn(Optional.empty());
-
         assertThatThrownBy(() -> servico.buscarPorId(id)).isInstanceOf(ContatoNaoEncontradoException.class);
     }
 
     @Test
-    void devePreservarOsDadosAoReceberTelefoneInvalidoNaAtualizacao() {
-        var id = UUID.randomUUID();
-        var contatoExistente = new Contato("Ana Teste", TELEFONE_NORMALIZADO, (short) 25, "Centro");
-        when(contatos.findById(id)).thenReturn(Optional.of(contatoExistente));
+    void devePesquisarPorNomeParcialETelefoneSemFormatacao() {
+        var pagina = PageRequest.of(0, 10);
 
-        var dados = new ContatoRequest("Novo nome", "123", null, null);
+        when(contatos.findAll(
+                org.mockito.ArgumentMatchers.<Specification<Contato>>any(),
+                eq(pagina)))
+                .thenReturn(Page.empty(pagina));
 
-        assertThatThrownBy(() -> servico.atualizar(id, dados)).isInstanceOf(TelefoneInvalidoException.class);
-        verify(contatos, never()).saveAndFlush(any(Contato.class));
-        assertThat(contatoExistente.getNome()).isEqualTo("Ana Teste");
-        assertThat(contatoExistente.getTelefone()).isEqualTo(TELEFONE_NORMALIZADO);
-        assertThat(contatoExistente.getIdade()).isEqualTo((short) 25);
-        assertThat(contatoExistente.getBairro()).isEqualTo("Centro");
+        servico.listar("  ANA  ", "(96123)", pagina);
+
+        verify(contatos).findAll(
+                org.mockito.ArgumentMatchers.<Specification<Contato>>any(),
+                eq(pagina));
+
+        assertThatThrownBy(() -> servico.listar(null, "abc", pagina))
+                .isInstanceOf(TelefoneInvalidoException.class);
     }
 
     @Test
-    void deveTraduzirARestricaoDeTelefoneUnico() {
-        var violacao = mock(ConstraintViolationException.class);
-        when(violacao.getConstraintName()).thenReturn("uq_contatos_telefone");
-        when(contatos.saveAndFlush(any(Contato.class)))
-                .thenThrow(new DataIntegrityViolationException("Telefone duplicado", violacao));
-
-        var dados = new ContatoRequest("Ana Teste", TELEFONE_NORMALIZADO, null, null);
-
-        assertThatThrownBy(() -> servico.cadastrar(dados)).isInstanceOf(TelefoneEmUsoException.class);
+    void deveValidarAntesDeAlterarOPersistido() {
+        UUID id = UUID.randomUUID();
+        var atual = contato();
+        when(contatos.buscarPorIdParaAtualizar(id)).thenReturn(Optional.of(atual));
+        assertThatThrownBy(() -> servico.atualizar(id, new ContatoRequest("Outro", "123", null)))
+                .isInstanceOf(TelefoneInvalidoException.class);
+        assertThat(atual.getNome()).isEqualTo("Ana Teste");
+        assertThat(atual.getTelefone()).isEqualTo(TELEFONE);
+        verify(contatos, never()).saveAndFlush(any());
     }
 
     @Test
-    void devePropagarFalhaDeIntegridadeDeOutraRestricao() {
+    void devePreservarAutorizacaoEBloqueioAoAtualizarTelefone() {
+        UUID id = UUID.randomUUID();
+        var atual = contato();
+        Instant bloqueio = Instant.parse("2026-12-01T12:00:00Z");
+        atual.bloquearPrimeiroDisparo(bloqueio);
+        when(contatos.buscarPorIdParaAtualizar(id)).thenReturn(Optional.of(atual));
+        when(contatos.saveAndFlush(atual)).thenReturn(atual);
+        var resposta = servico.atualizar(id, new ContatoRequest("  Ana Atualizada  ", "(11) 96234-5678", null));
+        assertThat(resposta.nome()).isEqualTo("Ana Atualizada");
+        assertThat(resposta.telefone()).isEqualTo("+5511962345678");
+        assertThat(resposta.autorizacaoContato()).isTrue();
+        assertThat(atual.getPrimeiroDisparoReservadoEm()).isEqualTo(bloqueio);
+    }
+
+    @Test
+    void deveTraduzirConflitoDeTelefoneSemOcultarOutrasRestricoes() {
+        UUID id = UUID.randomUUID();
+        var atual = contato();
+        when(contatos.buscarPorIdParaAtualizar(id)).thenReturn(Optional.of(atual));
         var violacao = mock(ConstraintViolationException.class);
-        when(violacao.getConstraintName()).thenReturn("ck_contatos_idade");
-        var erro = new DataIntegrityViolationException("Violação de integridade", violacao);
-        when(contatos.saveAndFlush(any(Contato.class))).thenThrow(erro);
+        when(violacao.getConstraintName()).thenReturn("uq_contatos_telefone", "outra_restricao");
+        var erro = new DataIntegrityViolationException("Duplicidade", violacao);
+        when(contatos.saveAndFlush(atual)).thenThrow(erro);
+        var dados = new ContatoRequest("Ana Teste", TELEFONE, null);
+        assertThatThrownBy(() -> servico.atualizar(id, dados)).isInstanceOf(TelefoneEmUsoException.class);
+        assertThatThrownBy(() -> servico.atualizar(id, dados)).isSameAs(erro);
+    }
 
-        var dados = new ContatoRequest("Ana Teste", TELEFONE_NORMALIZADO, null, null);
-
-        assertThatThrownBy(() -> servico.cadastrar(dados)).isSameAs(erro);
+    private Contato contato() {
+        return new Contato("Ana Teste", TELEFONE, true, OrigemCadastroContato.FORMULARIO);
     }
 }

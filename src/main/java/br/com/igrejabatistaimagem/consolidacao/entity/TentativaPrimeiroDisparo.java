@@ -62,10 +62,11 @@ public class TentativaPrimeiroDisparo {
     @Column(name = "categoria_falha", length = 24)
     private String categoriaFalha;
 
-    @Column(name = "solicitada_em")
+    // Metadados históricos; nenhuma nova solicitação de reenvio é criada.
+    @Column(name = "solicitada_em", insertable = false, updatable = false)
     private Instant solicitadaEm;
 
-    @Column(name = "solicitada_por")
+    @Column(name = "solicitada_por", insertable = false, updatable = false)
     private UUID solicitadaPor;
 
     @Column(name = "iniciado_em", nullable = false, updatable = false)
@@ -86,8 +87,6 @@ public class TentativaPrimeiroDisparo {
         this.reservaId = reservaId;
         this.status = StatusPrimeiroEnvio.EM_ENVIO;
         this.iniciadoEm = agora;
-        this.solicitadaEm = atendimento.getNovaTentativaSolicitadaEm();
-        this.solicitadaPor = atendimento.getNovaTentativaSolicitadaPor();
     }
 
     public void registrarAceitacao(String metaMessageId, Instant agora) {

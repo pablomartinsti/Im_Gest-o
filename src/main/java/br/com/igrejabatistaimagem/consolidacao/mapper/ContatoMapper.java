@@ -13,8 +13,6 @@ public class ContatoMapper {
                 contato.getId(),
                 contato.getNome(),
                 contato.getTelefone(),
-                contato.getIdade(),
-                contato.getBairro(),
                 contato.isAutorizacaoContato(),
                 contato.getOrigemCadastro(),
                 contato.getCriadoEm(),

@@ -193,66 +193,28 @@ class SegurancaERelatorioTests {
             .andExpect(status().isNoContent());
     }
 
-    @Test
-    void deveProtegerRotasAdministrativasDeOrigensEFormulariosLegados() throws Exception {
-        UUID idInexistente = UUID.randomUUID();
-        mvc.perform(get("/api/v1/formularios/origens/administracao"))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/formularios/origens/administracao")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secretaria))
-            .andExpect(status().isOk());
-        mvc.perform(get("/api/v1/formularios/sem-origem"))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/formularios/sem-origem")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secretaria))
-            .andExpect(status().isOk());
-        mvc.perform(get("/api/v1/contatos"))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/contatos")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secretaria))
-            .andExpect(status().isOk());
-        mvc.perform(get("/api/v1/relatorios/resumo"))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(patch("/api/v1/formularios/{id}/origem", UUID.randomUUID())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"origemId\":\"%s\"}".formatted(UUID.randomUUID())))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(patch("/api/v1/formularios/{id}/corrigir", idInexistente))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/v1/formularios/{id}/reprocessar", idInexistente))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/contatos/{id}/atendimentos", idInexistente))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", idInexistente))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/v1/atendimentos/{id}/iniciar-manualmente", idInexistente))
-            .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/v1/atendimentos/{id}/primeiro-disparo/nova-tentativa", idInexistente))
-            .andExpect(status().isUnauthorized());
 
-        var adminInicial = repositorio.findByEmail("admin-inicial@example.test").orElseThrow();
-        String emailUsuario = UUID.randomUUID() + "@example.test";
-        usuarios.cadastrar(new UsuarioRequest("Usuário Teste", emailUsuario, SENHA, PerfilUsuario.USUARIO),
-                adminInicial.getId(), adminInicial.getVersaoToken());
-        String usuario = login(emailUsuario);
-        mvc.perform(patch("/api/v1/formularios/{id}/corrigir", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/formularios/{id}/reprocessar", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/contatos/{id}/atendimentos", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/contatos/{id}/primeiro-disparo/tentativas", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/atendimentos/{id}/iniciar-manualmente", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/atendimentos/{id}/primeiro-disparo/nova-tentativa", idInexistente)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario))
-            .andExpect(status().isForbidden());
+    @Test
+    void deveProtegerConsultasERotasDeGestaoComOsPerfisExistentes() throws Exception {
+        UUID inexistente = UUID.randomUUID();
+        for (String path : List.of("/api/v1/relatorios/pessoas", "/api/v1/relatorios/atendimentos",
+                "/api/v1/relatorios/formularios", "/api/v1/formularios/origens/administracao", "/api/v1/contatos")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + secretaria)).andExpect(status().isOk());
+        }
+        var inicial = repositorio.findByEmail("admin-inicial@example.test").orElseThrow();
+        String email = UUID.randomUUID() + "@example.test";
+        usuarios.cadastrar(new UsuarioRequest("Usuário Teste", email, SENHA, PerfilUsuario.USUARIO), inicial.getId(), inicial.getVersaoToken());
+        String usuario = login(email);
+        for (String path : List.of("/api/v1/relatorios/pessoas", "/api/v1/relatorios/atendimentos", "/api/v1/relatorios/formularios")) {
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario)).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/api/v1/atendimentos/{id}/iniciar-manualmente", inexistente)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + usuario)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"confirmado\":true,\"motivo\":\"Teste\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/relatorios/resumo").header(HttpHeaders.AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isNotFound());
     }
 
     @Test void formularioPublicoNaoExigeLoginMasExigeOrigem() throws Exception {
@@ -301,7 +263,8 @@ class SegurancaERelatorioTests {
         mvc.perform(get(localizacao).header(HttpHeaders.AUTHORIZATION, "Bearer " + secretaria))
             .andExpect(status().isOk()).andExpect(jsonPath("$.statusTriagem").value("TELEFONE_EM_USO"));
     }
-    @Test void deveRelatarOrigemEImpedirNovosFormulariosDeOrigemInativa() throws Exception {
+
+    @Test void devePermitirCadastroPelaSecretariaMasReservarAlteracoesAoAdmin() throws Exception {
         String id=JsonPath.read(mvc.perform(post("/api/v1/formularios/origens").header("Authorization","Bearer "+secretaria)
             .contentType(MediaType.APPLICATION_JSON).content("""
             {"nome":"Balcão %s","tipo":"BALCAO_CONEXAO"}
@@ -310,12 +273,24 @@ class SegurancaERelatorioTests {
             {"nome":"Pessoa Teste","telefone":"+5511961234567","origemId":"%s","tipoDecisao":"CONVERSAO"}
             """.formatted(id);
         mvc.perform(post("/api/v1/formularios").contentType(MediaType.APPLICATION_JSON).content(formulario)).andExpect(status().isCreated());
-        mvc.perform(get("/api/v1/relatorios/resumo").param("origemId",id).header("Authorization","Bearer "+secretaria))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.formularios").value(1)).andExpect(jsonPath("$.decisoes[0].chave").value("CONVERSAO"));
+        mvc.perform(get("/api/v1/relatorios/formularios").param("origemId",id).header("Authorization","Bearer "+secretaria))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.recebidos").value(1));
+        mvc.perform(get("/api/v1/relatorios/pessoas").param("origemId",id).header("Authorization","Bearer "+secretaria))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.conversoes").value(1))
+            .andExpect(jsonPath("$.balcaoConexao").doesNotExist());
         mvc.perform(patch("/api/v1/formularios/origens/{id}/ativa",id).header("Authorization","Bearer "+secretaria)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"ativa\":false}")).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/formularios/origens/{id}/nome",id).header("Authorization","Bearer "+secretaria)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Outro nome\"}")).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/formularios/origens/{id}/nome",id).header("Authorization","Bearer "+admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Balcão renomeado %s\",\"tipo\":\"CULTO\"}".formatted(UUID.randomUUID())))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.tipo").value("BALCAO_CONEXAO"));
+        mvc.perform(patch("/api/v1/formularios/origens/{id}/ativa",id).header("Authorization","Bearer "+admin)
             .contentType(MediaType.APPLICATION_JSON).content("{\"ativa\":false}")).andExpect(status().isOk());
         mvc.perform(post("/api/v1/formularios").contentType(MediaType.APPLICATION_JSON).content(formulario)).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/relatorios/resumo").param("origemId",id).header("Authorization","Bearer "+secretaria))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.formularios").value(1));
+        mvc.perform(get("/api/v1/relatorios/formularios").param("origemId",id).header("Authorization","Bearer "+secretaria))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.recebidos").value(1));
+        mvc.perform(delete("/api/v1/formularios/origens/{id}",id).header("Authorization","Bearer "+admin))
+            .andExpect(status().isMethodNotAllowed());
     }
 }

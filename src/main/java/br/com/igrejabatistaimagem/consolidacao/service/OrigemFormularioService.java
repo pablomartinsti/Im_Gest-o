@@ -29,10 +29,11 @@ public class OrigemFormularioService {
     private final OrigemFormularioRepository origens;
 
     @Transactional
-    public OrigemFormularioResponse cadastrar(OrigemFormularioRequest requisicao) {
+    public OrigemFormularioResponse cadastrar(OrigemFormularioRequest requisicao, UUID responsavelId) {
         var origem = new OrigemFormulario(requisicao.nome().strip(), requisicao.tipo(), origens.buscarMaiorOrdem() + 1);
         try {
-            return paraResposta(origens.saveAndFlush(origem));
+            origens.saveAndFlush(origem);
+            return paraResposta(origem);
         } catch (DataIntegrityViolationException excecao) {
             if (excecao.getCause() instanceof ConstraintViolationException violacao
                     && (RESTRICAO_ORIGEM_UNICA.equals(violacao.getConstraintName())
@@ -64,10 +65,46 @@ public class OrigemFormularioService {
         return origens.findAllByOrderByOrdemAscNomeAsc().stream().map(OrigemFormularioService::paraResposta).toList();
     }
 
+    public java.util.Optional<OrigemFormulario> localizarCultoAtivo(String nome) {
+        if (nome == null || nome.isBlank()) return java.util.Optional.empty();
+        String busca = normalizarNome(nome);
+        var candidatos = origens.listarCandidatosImportacao(TipoOrigemFormulario.CULTO).stream()
+                .filter(o -> normalizarNome(o.nome()).equals(busca)).toList();
+        if (candidatos.size() != 1) return java.util.Optional.empty();
+        return origens.buscarParaUso(candidatos.getFirst().id())
+                .filter(o -> o.isAtiva() && o.getTipo() == TipoOrigemFormulario.CULTO
+                        && normalizarNome(o.getNome()).equals(busca));
+    }
+
+    private static String normalizarNome(String nome) {
+        return java.text.Normalizer.normalize(nome, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
+                .toLowerCase(java.util.Locale.ROOT).strip().replaceAll("\\s+", " ");
+    }
+
     @Transactional
-    public OrigemFormularioResponse alterarAtiva(UUID id, boolean ativa) {
+    public OrigemFormularioResponse alterarAtiva(UUID id, boolean ativa, UUID responsavelId) {
         var origem = origens.buscarParaAlteracao(id).orElseThrow(OrigemFormularioNaoEncontradaException::new);
+        if (origem.isAtiva() == ativa) return paraResposta(origem);
         origem.alterarAtiva(ativa);
+        return paraResposta(origem);
+    }
+
+    @Transactional
+    public OrigemFormularioResponse alterarNome(UUID id, String nome, UUID responsavelId) {
+        var origem = origens.buscarParaAlteracao(id).orElseThrow(OrigemFormularioNaoEncontradaException::new);
+        nome = nome.strip();
+        if (origem.getNome().equals(nome)) return paraResposta(origem);
+        origem.alterarNome(nome);
+        try {
+            origens.flush();
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getCause() instanceof ConstraintViolationException violacao
+                    && (RESTRICAO_ORIGEM_UNICA.equals(violacao.getConstraintName())
+                    || "uq_origens_formulario_tipo_nome_normalizado".equals(violacao.getConstraintName()))) {
+                throw new OrigemFormularioDuplicadaException();
+            }
+            throw ex;
+        }
         return paraResposta(origem);
     }
 

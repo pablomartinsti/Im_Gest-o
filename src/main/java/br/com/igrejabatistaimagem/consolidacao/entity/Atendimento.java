@@ -79,24 +79,6 @@ public class Atendimento {
     public void reservarPrimeiroEnvio(UUID reservaId, Instant agora) {
         this.reservaId = reservaId;
         this.statusPrimeiroEnvio = StatusPrimeiroEnvio.EM_ENVIO;
-        this.novaTentativaSolicitada = false;
-        this.atualizadoEm = agora;
-    }
-
-    public void solicitarNovaTentativa(UUID responsavelId, Instant agora) {
-        this.reservaId = null;
-        this.metaMessageId = null;
-        this.codigoFalha = null;
-        this.aceitoEm = null;
-        this.primeiroEnvioEm = null;
-        this.primeiraEntregaEm = null;
-        this.primeiraLeituraEm = null;
-        this.primeiraRespostaEm = null;
-        this.statusPrimeiroEnvio = StatusPrimeiroEnvio.PENDENTE;
-        this.status = StatusAtendimento.AGUARDANDO_CONTATO;
-        this.novaTentativaSolicitada = true;
-        this.novaTentativaSolicitadaEm = agora;
-        this.novaTentativaSolicitadaPor = responsavelId;
         this.atualizadoEm = agora;
     }
 
@@ -166,17 +148,17 @@ public class Atendimento {
         this.atualizadoEm = agora;
     }
 
-    public void registrarResposta(Instant ocorridoEm, Instant agora) {
+    public boolean registrarResposta(Instant ocorridoEm, Instant agora) {
         if (ocorridoEm.isBefore(this.criadoEm.truncatedTo(ChronoUnit.SECONDS))
                 || this.encerradoEm != null
                 || this.status == StatusAtendimento.CONCLUIDO
                 || this.status == StatusAtendimento.ENCERRADO) {
-            return;
+            return false;
         }
 
         if (this.status == StatusAtendimento.AGUARDANDO_CONTATO
                 && this.statusPrimeiroEnvio != StatusPrimeiroEnvio.EM_ENVIO) {
-            return;
+            return false;
         }
 
         Instant primeira = primeiraOcorrencia(
@@ -189,6 +171,7 @@ public class Atendimento {
             this.status = StatusAtendimento.EM_ATENDIMENTO;
             this.atualizadoEm = agora;
         }
+        return true;
     }
 
     @Column(name = "motivo_finalizacao", length = 500)
@@ -203,45 +186,50 @@ public class Atendimento {
     @Column(name = "iniciado_manualmente_por")
     private UUID iniciadoManualmentePor;
 
-    @Column(name = "nova_tentativa_solicitada", nullable = false)
-    private boolean novaTentativaSolicitada;
+    @Column(name = "iniciado_manualmente_motivo", length = 500)
+    private String iniciadoManualmenteMotivo;
 
-    @Column(name = "nova_tentativa_solicitada_em")
-    private Instant novaTentativaSolicitadaEm;
+    @Column(name = "finalizado_por")
+    private UUID finalizadoPor;
 
-    @Column(name = "nova_tentativa_solicitada_por")
-    private UUID novaTentativaSolicitadaPor;
-
-    public void registrarMotivoFinalizacao(String motivo) {
-        if (this.encerradoEm == null) throw new IllegalStateException("Atendimento não finalizado.");
-        this.motivoFinalizacao = motivo;
-    }
-
-    public void iniciarManualmente(UUID responsavelId, Instant agora) {
+    public void iniciarManualmente(UUID responsavelId, String motivo, Instant agora) {
         if (this.status == StatusAtendimento.CONCLUIDO || this.status == StatusAtendimento.ENCERRADO) {
             throw new IllegalStateException("Atendimento já finalizado.");
         }
         if (this.statusPrimeiroEnvio == StatusPrimeiroEnvio.EM_ENVIO) {
             throw new IllegalStateException("Há um primeiro disparo em processamento.");
         }
+        if (!this.contato.isAutorizacaoContato()) {
+            throw new IllegalStateException("Não há autorização registrada para contato.");
+        }
         this.status = StatusAtendimento.EM_ATENDIMENTO;
         this.iniciadoManualmente = true;
         this.iniciadoManualmenteEm = agora;
         this.iniciadoManualmentePor = responsavelId;
+        this.iniciadoManualmenteMotivo = motivo;
         this.contato.bloquearPrimeiroDisparo(agora);
         this.atualizadoEm = agora;
     }
 
-    public void alterarStatus(StatusAtendimento status, Instant agora) {
-        if (this.status == status) {
-            return;
+    public void finalizar(StatusAtendimento status, String motivo, UUID responsavelId, Instant agora) {
+        if (this.status == StatusAtendimento.CONCLUIDO || this.status == StatusAtendimento.ENCERRADO) {
+            throw new IllegalStateException("Atendimento já finalizado.");
+        }
+        if (status != StatusAtendimento.CONCLUIDO && status != StatusAtendimento.ENCERRADO) {
+            throw new IllegalStateException("Informe CONCLUIDO ou ENCERRADO.");
+        }
+        if (status == StatusAtendimento.CONCLUIDO && this.status != StatusAtendimento.EM_ATENDIMENTO) {
+            throw new IllegalStateException("Somente um atendimento em andamento pode ser concluído.");
+        }
+        if (status == StatusAtendimento.ENCERRADO && (motivo == null || motivo.isBlank())) {
+            throw new IllegalStateException("Informe o motivo do encerramento.");
         }
         this.status = status;
         this.atualizadoEm = agora;
-        this.encerradoEm = switch (status) {
-            case CONCLUIDO, ENCERRADO -> agora;
-            default -> null;
-        };
+        this.encerradoEm = agora;
+        this.motivoFinalizacao = motivo;
+        this.finalizadoPor = java.util.Objects.requireNonNull(responsavelId);
+        this.contato.bloquearPrimeiroDisparo(agora);
     }
 
     private void confirmarEntrega() {

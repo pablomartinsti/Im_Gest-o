@@ -25,5 +25,7 @@ public interface TentativaPrimeiroDisparoRepository extends JpaRepository<Tentat
 
     List<TentativaPrimeiroDisparo> findAllByContatoIdOrderByIniciadoEmAsc(UUID contatoId);
 
+    boolean existsByContatoId(UUID contatoId);
+
     boolean existsByContatoIdAndStatusIn(UUID contatoId, List<br.com.igrejabatistaimagem.consolidacao.enums.StatusPrimeiroEnvio> statuses);
 }

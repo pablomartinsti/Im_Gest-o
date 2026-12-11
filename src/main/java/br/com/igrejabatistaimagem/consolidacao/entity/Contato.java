@@ -41,13 +41,6 @@ public class Contato {
     @Column(nullable = false, length = 16)
     private String telefone;
 
-    @Setter
-    private Short idade;
-
-    @Setter
-    @Column(columnDefinition = "text")
-    private String bairro;
-
     @Column(name = "autorizacao_contato", nullable = false)
     private boolean autorizacaoContato;
 
@@ -66,16 +59,10 @@ public class Contato {
     @Column(name = "atualizado_em", nullable = false)
     private Instant atualizadoEm;
 
-    public Contato(String nome, String telefone, Short idade, String bairro) {
-        this(nome, telefone, idade, bairro, false, OrigemCadastroContato.MANUAL);
-    }
-
-    public Contato(String nome, String telefone, Short idade, String bairro,
+    public Contato(String nome, String telefone,
             boolean autorizacaoContato, OrigemCadastroContato origemCadastro) {
         this.nome = nome;
         this.telefone = telefone;
-        this.idade = idade;
-        this.bairro = bairro;
         this.autorizacaoContato = autorizacaoContato;
         this.origemCadastro = origemCadastro;
     }

@@ -33,6 +33,7 @@ public class FormularioMapper {
                 formulario.getStatusTriagem(),
                 contato == null ? null : contato.getId(),
                 formulario.getImportadoEm(),
+                formulario.getDataOriginal(),
                 formulario.getOrigemId(),
                 formulario.getTipoDecisao(),
                 formulario.isAutorizacaoContato(),

@@ -11,7 +11,6 @@ public record TentativaPrimeiroDisparoResponse(
         StatusPrimeiroEnvio status,
         String descricaoFalhaSimplificada,
         String orientacaoFalha,
-        boolean permiteNovoDisparo,
         Instant iniciadoEm,
         Instant concluidoEm,
         Instant falhouEm) {

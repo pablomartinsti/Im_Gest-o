@@ -64,6 +64,8 @@ public class SegurancaConfig {
                 .requestMatchers(integracoesN8n).permitAll() // interceptor exige X-Integracao-Token
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("ADMIN", "SECRETARIA", "USUARIO")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/auth/senha").hasAnyRole("ADMIN", "SECRETARIA", "USUARIO")
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/formularios/origens/*/nome",
+                        "/api/v1/formularios/origens/*/ativa").hasRole("ADMIN")
                 .requestMatchers("/api/v1/usuarios/**").hasAnyRole("ADMIN", "SECRETARIA")
                 .requestMatchers("/api/v1/**").hasAnyRole("ADMIN", "SECRETARIA")
                 .anyRequest().denyAll())

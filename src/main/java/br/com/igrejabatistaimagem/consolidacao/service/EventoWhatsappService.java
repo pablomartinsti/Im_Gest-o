@@ -56,12 +56,6 @@ public class EventoWhatsappService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean possuiConfirmacaoEntregaOuLeitura(String metaMessageId) {
-        return eventos.existsByMetaMessageIdAndTipo(metaMessageId, TipoEventoWhatsapp.ENTREGUE)
-                || eventos.existsByMetaMessageIdAndTipo(metaMessageId, TipoEventoWhatsapp.LIDO);
-    }
-
-    @Transactional(propagation = Propagation.MANDATORY)
     public void processarPendentes(Atendimento atendimento) {
 
         Instant agora = Instant.now();
@@ -82,6 +76,7 @@ public class EventoWhatsappService {
                             evento.getCodigoFalha(), evento.getDescricaoFalhaOriginal(),
                             evento.getOcorridoEm()));
 
+            evento.vincularAtendimento(atendimento.getId());
             evento.marcarProcessado(agora);
         }
     }
@@ -96,6 +91,7 @@ public class EventoWhatsappService {
                         evento.getCodigoFalha(), evento.getDescricaoFalhaOriginal(),
                         evento.getOcorridoEm());
             }
+            evento.vincularAtendimento(tentativa.getAtendimento().getId());
             evento.marcarProcessado(agora);
         }
     }

@@ -2,6 +2,8 @@ package br.com.igrejabatistaimagem.consolidacao.controller;
 
 import java.util.UUID;
 import java.security.Principal;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import jakarta.validation.Valid;
 
@@ -21,10 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PostMapping;
 
 import br.com.igrejabatistaimagem.consolidacao.dto.request.AtualizarStatusAtendimentoRequest;
+import br.com.igrejabatistaimagem.consolidacao.dto.request.IniciarAtendimentoRequest;
 import br.com.igrejabatistaimagem.consolidacao.dto.response.AtendimentoResponse;
 import br.com.igrejabatistaimagem.consolidacao.enums.StatusAtendimento;
+import br.com.igrejabatistaimagem.consolidacao.enums.StatusPrimeiroEnvio;
+import br.com.igrejabatistaimagem.consolidacao.enums.TipoOrigemFormulario;
 import br.com.igrejabatistaimagem.consolidacao.service.AtendimentoService;
-import br.com.igrejabatistaimagem.consolidacao.service.PrimeiroDisparoService;
 
 @RestController
 @RequestMapping("/api/v1/atendimentos")
@@ -32,12 +36,26 @@ import br.com.igrejabatistaimagem.consolidacao.service.PrimeiroDisparoService;
 public class AtendimentoController {
 
     private final AtendimentoService atendimentoService;
-    private final PrimeiroDisparoService primeiroDisparoService;
 
     @GetMapping
-    public PagedModel<AtendimentoResponse> listar(@RequestParam(required = false) StatusAtendimento status,
+    public PagedModel<AtendimentoResponse> listar(@RequestParam(required = false) String nome,
+            @RequestParam(required = false) String telefone,
+            @RequestParam(required = false) StatusAtendimento status,
+            @RequestParam(required = false) StatusPrimeiroEnvio statusPrimeiroEnvio,
+            @RequestParam(required = false) TipoOrigemFormulario tipo,
+            @RequestParam(required = false) UUID origemId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim,
             @PageableDefault(sort = {"criadoEm", "id"}, direction = Sort.Direction.DESC) Pageable pagina) {
-        return new PagedModel<>(atendimentoService.listar(status, pagina));
+        for (var ordem : pagina.getSort()) {
+            if (!java.util.Set.of("criadoEm", "atualizadoEm", "id", "status", "statusPrimeiroEnvio",
+                    "nome", "telefone").contains(ordem.getProperty())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Parâmetro de ordenação inválido.");
+            }
+        }
+        return new PagedModel<>(atendimentoService.listar(nome, telefone, status, statusPrimeiroEnvio, tipo, origemId,
+                inicio, fim, pagina));
     }
 
     @GetMapping("/{id}")
@@ -54,13 +72,8 @@ public class AtendimentoController {
     }
 
     @PostMapping("/{id}/iniciar-manualmente")
-    public AtendimentoResponse iniciarManualmente(@PathVariable UUID id, Principal principal) {
-        return atendimentoService.iniciarManualmente(id, UUID.fromString(principal.getName()));
-    }
-
-    @PostMapping("/{id}/primeiro-disparo/nova-tentativa")
-    public AtendimentoResponse solicitarNovaTentativa(@PathVariable UUID id, Principal principal) {
-        primeiroDisparoService.solicitarNovaTentativa(id, UUID.fromString(principal.getName()));
-        return atendimentoService.buscarPorId(id);
+    public AtendimentoResponse iniciarManualmente(@PathVariable UUID id,
+            @Valid @RequestBody IniciarAtendimentoRequest requisicao, Principal principal) {
+        return atendimentoService.iniciarManualmente(id, requisicao, UUID.fromString(principal.getName()));
     }
 }

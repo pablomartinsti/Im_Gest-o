@@ -13,7 +13,13 @@ public interface OrigemFormularioRepository extends JpaRepository<OrigemFormular
 
     List<OrigemFormulario> findAllByOrderByOrdemAscNomeAsc();
 
-    List<OrigemFormulario> findAllByTipoOrderByOrdemAscNomeAsc(TipoOrigemFormulario tipo);
+    @Query("""
+            select new br.com.igrejabatistaimagem.consolidacao.dto.response.OrigemFormularioResponse(
+                o.id, o.nome, o.tipo, o.ativa)
+            from OrigemFormulario o where o.tipo = :tipo order by o.ordem, o.nome, o.id
+            """)
+    List<br.com.igrejabatistaimagem.consolidacao.dto.response.OrigemFormularioResponse> listarCandidatosImportacao(
+            @org.springframework.data.repository.query.Param("tipo") TipoOrigemFormulario tipo);
 
     List<OrigemFormulario> findAllByAtivaTrueOrderByOrdemAscNomeAsc();
     List<OrigemFormulario> findAllByTipoAndAtivaTrueOrderByOrdemAscNomeAsc(TipoOrigemFormulario tipo);
